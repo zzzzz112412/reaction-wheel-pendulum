@@ -1,0 +1,52 @@
+﻿== 摆臂_v3.SLDPRT after trim box x[-21,21] y[-20,141] z[-1,14]
+  mass(kg)=0.02806 vol(cm3)=23.38 density=1200 CoM(mm)=(-0.003,63.995,4.688)
+  I@CoM (kg m2) xx=8.036E-005 yy=2.158E-006 zz=8.193E-005
+  bodies=1
+  saved err=0
+== 内圈垫片_v3_T0.8.SLDPRT after trim box x[-4.9,4.9] y[-4.9,4.9] z[-0.4,0.4]
+  mass(kg)=0.00002 vol(cm3)=0.018 density=1200 CoM(mm)=(0,0,0)
+  I@CoM (kg m2) xx=2.228E-010 yy=2.228E-010 zz=4.432E-010
+  bodies=1
+  saved err=0
+== 内圈垫片_v3_T1.0.SLDPRT after trim box x[-4.9,4.9] y[-4.9,4.9] z[-0.5,0.5]
+  mass(kg)=0.00003 vol(cm3)=0.023 density=1200 CoM(mm)=(0,0,0)
+  I@CoM (kg m2) xx=2.793E-010 yy=2.793E-010 zz=5.540E-010
+  bodies=1
+  saved err=0
+== 内圈垫片_v3_T1.2.SLDPRT after trim box x[-4.9,4.9] y[-4.9,4.9] z[-0.6,0.6]
+  mass(kg)=0.00003 vol(cm3)=0.027 density=1200 CoM(mm)=(0,0,0)
+  I@CoM (kg m2) xx=3.363E-010 yy=3.363E-010 zz=6.648E-010
+  bodies=1
+  saved err=0
+CHECK contact pairs (should be 0):
+  2020型材 ↔ 桌面 = 0
+  G字夹-1 ↔ 2020型材 = 0
+  转轴 ↔ 夹紧轴环 = 0
+  飞轮 ↔ 电机包络 = 0
+  轴承座 ↔ 2020型材 = 0
+AFTER TRIM:
+  摆臂 ↔ 688ZZ_外圈-1 = 0.5
+  内圈垫片 ↔ 688ZZ_外圈-2 = 0.6
+  摆臂 ↔ 688ZZ_内圈-1 = 0
+ROTATING GROUP (upright, global frame, mm / g):
+  part | mass g | CoM x y z | Izz_cm kg m2 | Iyy_part kg m2
+  688ZZ_内圈-1 | 1.49 | 0.0 0.0 -3.0 | 3.286E-008 | 1.954E-008
+  磁铁帽_v3-1 | 1.23 | 0.0 0.0 -51.3 | 3.739E-008 | 2.697E-008
+  夹紧轴环_8x18x9-1 | 14.07 | 0.0 -0.2 -41.5 | 6.837E-007 | 4.448E-007
+  磁铁_D6x2.5-1 | 0.53 | 0.0 0.0 -54.1 | 2.386E-009 | 1.469E-009
+  转轴_D8x65-1 | 25.60 | 0.0 0.0 -19.5 | 2.045E-007 | 9.083E-006
+  688ZZ_内圈-2 | 1.49 | 0.0 0.0 -33.0 | 3.286E-008 | 1.954E-008
+  内圈垫片_v3_T1.0-1 | 0.03 | 0.0 0.0 -36.0 | 5.540E-010 | 2.793E-010
+  波形垫圈_8-1 | 0.24 | 0.0 0.0 -36.7 | 6.248E-009 | 3.129E-009
+  AS5600板包络-1 | 3.00 | 3.6 120.0 -0.5 | 5.122E-007 | 3.345E-007
+  2208电机包络-1 | 40.00 | 0.0 120.0 21.0 | 3.920E-006 | 3.920E-006
+  飞轮_v2-1 | 63.16 | 0.0 120.0 33.0 | 1.620E-004 | 1.620E-004
+  摆臂_v3-1 | 28.06 | 0.0 64.0 4.7 | 8.193E-005 | 2.158E-006
+  电机 M3x12 x4 | 4.00 | 0.0 120.0 -2.0 | point
+  飞轮 M2 x3 | 0.60 | 0.0 120.0 37.0 | point
+  臂夹紧 M3+螺母 | 1.30 | 0.0 -14.0 7.0 | point
+  臂上的线 (A) | 4.00 | 0.0 60.0 6.0 | point
+TOTAL rotating m = 188.8 g, CoM = (0.06, 81.07, 9.88) mm
+  m*l = 15.306 kg mm ; mgl = 0.1502 N m/rad ; J_p(about pivot, incl. wheel as body) = 1.9739E-003 kg m2
+  bearing loads (static, gravity only): outer (Z=-3) 2.647 N, inner (Z=-33) -0.795 N ; tilt moment about bearing mid-plane (Z=-18) = 0.0516 N m ; CoM to mid-plane = 27.9 mm
+preview png ok=True err=0

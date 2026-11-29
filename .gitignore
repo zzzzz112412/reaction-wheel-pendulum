@@ -1,0 +1,32 @@
+# 灯哥 DengFOC V4 官方资料（2.2 GB，第三方版权）——只在 README 里给链接
+/v4/
+
+# 本机的 AI 协作笔记
+/CLAUDE.md
+/STATUS.md
+/START_HERE.md
+/.agents/
+/.claude/
+
+# PlatformIO 编译产物和本机工具链
+.pio/
+04_Firmware/.tools/
+04_Firmware/.pio_shims/
+.vscode/
+
+# 官方对照模型（第三方开源件）——只在 README 里给链接
+/02_CAD/reference_DengFOC_github/
+
+# SolidWorks 锁文件、临时文件
+~$*
+*.SLDBAK
+*.tmp
+
+# Python
+__pycache__/
+*.pyc
+
+# 系统
+Thumbs.db
+desktop.ini
+.DS_Store

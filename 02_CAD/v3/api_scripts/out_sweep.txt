@@ -1,0 +1,107 @@
+﻿VALIDATION (coincidence counted as interference): NULL - manager not working
+θ=-180  arm box x[-20.5..] interf(rot-static)=NULL  closest=0.20 mm (688ZZ_内圈-1  ↔  688ZZ_外圈-1)
+θ=-170  arm box x[-2.39..] interf(rot-static)=NULL  closest=0.20 mm (688ZZ_内圈-1  ↔  688ZZ_外圈-1)
+θ=-160  arm box x[15.793..] interf(rot-static)=NULL  closest=0.20 mm (688ZZ_内圈-1  ↔  688ZZ_外圈-1)
+θ=-150  arm box x[33.496..] interf(rot-static)=NULL  closest=0.20 mm (688ZZ_内圈-1  ↔  688ZZ_外圈-1)
+θ=-140  arm box x[50.182..] interf(rot-static)=NULL  closest=0.20 mm (688ZZ_内圈-1  ↔  688ZZ_外圈-1)
+θ=-130  arm box x[65.342..] interf(rot-static)=NULL  closest=0.20 mm (688ZZ_内圈-1  ↔  688ZZ_外圈-1)
+θ=-120  arm box x[78.518..] interf(rot-static)=NULL  closest=0.20 mm (688ZZ_内圈-1  ↔  688ZZ_外圈-1)
+θ=-110  arm box x[89.307..] interf(rot-static)=NULL  closest=0.20 mm (688ZZ_内圈-1  ↔  688ZZ_外圈-1)
+θ=-100  arm box x[97.383..] interf(rot-static)=NULL  closest=0.20 mm (688ZZ_内圈-1  ↔  688ZZ_外圈-1)
+θ= -90  arm box x[102.5..] interf(rot-static)=NULL  closest=0.20 mm (688ZZ_内圈-1  ↔  688ZZ_外圈-1)
+θ= -80  arm box x[97.904..] interf(rot-static)=NULL  closest=0.20 mm (688ZZ_内圈-1  ↔  688ZZ_外圈-1)
+θ= -70  arm box x[90.333..] interf(rot-static)=NULL  closest=0.20 mm (688ZZ_内圈-1  ↔  688ZZ_外圈-1)
+θ= -60  arm box x[80.018..] interf(rot-static)=NULL  closest=0.20 mm (688ZZ_内圈-1  ↔  688ZZ_外圈-1)
+θ= -50  arm box x[67.271..] interf(rot-static)=NULL  closest=0.20 mm (688ZZ_内圈-1  ↔  688ZZ_外圈-1)
+θ= -40  arm box x[52.48..] interf(rot-static)=NULL  closest=0.20 mm (688ZZ_内圈-1  ↔  688ZZ_外圈-1)
+θ= -30  arm box x[36.095..] interf(rot-static)=NULL  closest=0.20 mm (688ZZ_内圈-1  ↔  688ZZ_外圈-1)
+θ= -20  arm box x[18.612..] interf(rot-static)=NULL  closest=0.20 mm (688ZZ_内圈-1  ↔  688ZZ_外圈-1)
+θ= -10  arm box x[0.565..] interf(rot-static)=NULL  closest=0.20 mm (688ZZ_内圈-1  ↔  688ZZ_外圈-1)
+θ=   0  arm box x[-17.5..] interf(rot-static)=NULL  closest=0.20 mm (688ZZ_内圈-1  ↔  688ZZ_外圈-1)
+θ=  10  arm box x[-41.111..] interf(rot-static)=NULL  closest=0.20 mm (688ZZ_内圈-1  ↔  688ZZ_外圈-1)
+θ=  20  arm box x[-63.472..] interf(rot-static)=NULL  closest=0.20 mm (688ZZ_内圈-1  ↔  688ZZ_外圈-1)
+θ=  30  arm box x[-83.905..] interf(rot-static)=NULL  closest=0.20 mm (688ZZ_内圈-1  ↔  688ZZ_外圈-1)
+θ=  40  arm box x[-101.789..] interf(rot-static)=NULL  closest=0.20 mm (688ZZ_内圈-1  ↔  688ZZ_外圈-1)
+θ=  50  arm box x[-116.58..] interf(rot-static)=NULL  closest=0.20 mm (688ZZ_内圈-1  ↔  688ZZ_外圈-1)
+θ=  60  arm box x[-127.828..] interf(rot-static)=NULL  closest=0.20 mm (688ZZ_内圈-1  ↔  688ZZ_外圈-1)
+θ=  70  arm box x[-135.193..] interf(rot-static)=NULL  closest=0.20 mm (688ZZ_内圈-1  ↔  688ZZ_外圈-1)
+θ=  80  arm box x[-138.45..] interf(rot-static)=NULL  closest=0.20 mm (688ZZ_内圈-1  ↔  688ZZ_外圈-1)
+θ=  90  arm box x[-137.5..] interf(rot-static)=NULL  closest=0.20 mm (688ZZ_内圈-1  ↔  688ZZ_外圈-1)
+θ= 100  arm box x[-138.971..] interf(rot-static)=NULL  closest=0.20 mm (688ZZ_内圈-1  ↔  688ZZ_外圈-1)
+θ= 110  arm box x[-136.219..] interf(rot-static)=NULL  closest=0.20 mm (688ZZ_内圈-1  ↔  688ZZ_外圈-1)
+θ= 120  arm box x[-129.328..] interf(rot-static)=NULL  closest=0.20 mm (688ZZ_内圈-1  ↔  688ZZ_外圈-1)
+θ= 130  arm box x[-118.508..] interf(rot-static)=NULL  closest=0.20 mm (688ZZ_内圈-1  ↔  688ZZ_外圈-1)
+θ= 140  arm box x[-104.087..] interf(rot-static)=NULL  closest=0.20 mm (688ZZ_内圈-1  ↔  688ZZ_外圈-1)
+θ= 150  arm box x[-86.504..] interf(rot-static)=NULL  closest=0.20 mm (688ZZ_内圈-1  ↔  688ZZ_外圈-1)
+θ= 160  arm box x[-66.291..] interf(rot-static)=NULL  closest=0.20 mm (688ZZ_内圈-1  ↔  688ZZ_外圈-1)
+θ= 170  arm box x[-44.065..] interf(rot-static)=NULL  closest=0.20 mm (688ZZ_内圈-1  ↔  688ZZ_外圈-1)
+θ= 180  arm box x[-20.5..] interf(rot-static)=NULL  closest=0.20 mm (688ZZ_内圈-1  ↔  688ZZ_外圈-1)
+angles with clearance<0.2 mm or interference: 24   elapsed 40 s
+Minimum clearance per pair over the sweep (pairs under 40 mm):
+     0.20 mm @  -60°   688ZZ_内圈-1  ↔  688ZZ_外圈-1
+     0.20 mm @  -60°   688ZZ_内圈-2  ↔  688ZZ_外圈-2
+     0.40 mm @   20°   摆臂_v3-1  ↔  688ZZ_外圈-1
+     0.40 mm @  -60°   内圈垫片_v3_T1.0-1  ↔  688ZZ_外圈-2
+     0.70 mm @  110°   688ZZ_内圈-2  ↔  轴承座_v3_D16.05-1
+     0.70 mm @  110°   688ZZ_内圈-1  ↔  轴承座_v3_D16.05-1
+     1.00 mm @   40°   波形垫圈_8-1  ↔  688ZZ_外圈-2
+     1.00 mm @   40°   摆臂_v3-1  ↔  轴承座_v3_D16.05-1
+     1.50 mm @   40°   夹紧轴环_8x18x9-1  ↔  688ZZ_外圈-2
+     1.50 mm @   40°   磁铁帽_v3-1  ↔  AS5600板包络-1
+     1.50 mm @ -130°   转轴_D8x65-1  ↔  688ZZ_外圈-1
+     1.50 mm @ -130°   转轴_D8x65-1  ↔  688ZZ_外圈-2
+     1.60 mm @   40°   磁铁_D6x2.5-1  ↔  AS5600板包络-1
+     2.00 mm @   40°   夹紧轴环_8x18x9-1  ↔  轴承座_v3_D16.05-1
+     2.00 mm @  -60°   磁铁帽_v3-1  ↔  轴承座_v3_D16.05-1
+     2.00 mm @ -130°   转轴_D8x65-1  ↔  轴承座_v3_D16.05-1
+     2.85 mm @   40°   波形垫圈_8-1  ↔  轴承座_v3_D16.05-1
+     3.09 mm @   50°   内圈垫片_v3_T1.0-1  ↔  轴承座_v3_D16.05-1
+     5.00 mm @   40°   转轴_D8x65-1  ↔  AS5600板包络-1
+     6.00 mm @ -140°   磁铁_D6x2.5-1  ↔  轴承座_v3_D16.05-1
+    11.00 mm @   40°   磁铁帽_v3-1  ↔  688ZZ_外圈-2
+    11.00 mm @ -180°   夹紧轴环_8x18x9-1  ↔  AS5600板包络-1
+    11.40 mm @  120°   AS5600板包络-1  ↔  G字夹包络-1
+    11.40 mm @ -100°   AS5600板包络-1  ↔  G字夹包络-2
+    14.00 mm @ -140°   夹紧轴环_8x18x9-1  ↔  2020型材_300-1
+    16.00 mm @  120°   摆臂_v3-1  ↔  G字夹包络-1
+    16.00 mm @ -140°   磁铁帽_v3-1  ↔  2020型材_300-1
+    16.00 mm @ -120°   摆臂_v3-1  ↔  G字夹包络-2
+    17.00 mm @ -140°   波形垫圈_8-1  ↔  2020型材_300-1
+    17.58 mm @ -180°   磁铁_D6x2.5-1  ↔  688ZZ_外圈-2
+    17.70 mm @ -140°   688ZZ_内圈-2  ↔  2020型材_300-1
+    17.90 mm @ -140°   内圈垫片_v3_T1.0-1  ↔  2020型材_300-1
+    19.00 mm @  -70°   转轴_D8x65-1  ↔  2020型材_300-1
+    20.00 mm @  -70°   波形垫圈_8-1  ↔  AS5600板包络-1
+    20.02 mm @ -150°   磁铁_D6x2.5-1  ↔  2020型材_300-1
+    20.50 mm @  -70°   内圈垫片_v3_T1.0-1  ↔  AS5600板包络-1
+    21.50 mm @  -70°   688ZZ_内圈-2  ↔  AS5600板包络-1
+    21.80 mm @  110°   AS5600板包络-1  ↔  V4托板_v3-1
+    25.00 mm @  110°   2208电机包络-1  ↔  G字夹包络-1
+    25.00 mm @ -110°   2208电机包络-1  ↔  G字夹包络-2
+    25.00 mm @   40°   688ZZ_内圈-2  ↔  688ZZ_外圈-1
+    25.00 mm @   40°   688ZZ_内圈-1  ↔  688ZZ_外圈-2
+    26.00 mm @  110°   摆臂_v3-1  ↔  V4托板_v3-1
+    26.08 mm @  100°   AS5600板包络-1  ↔  V4板包络-1
+    26.40 mm @  120°   AS5600板包络-1  ↔  2020型材_300-1
+    26.40 mm @  120°   AS5600板包络-1  ↔  桌面_参考-1
+    29.00 mm @   90°   摆臂_v3-1  ↔  V4板包络-1
+    30.00 mm @   40°   内圈垫片_v3_T1.0-1  ↔  688ZZ_外圈-1
+    30.00 mm @   40°   摆臂_v3-1  ↔  688ZZ_外圈-2
+    31.00 mm @   40°   波形垫圈_8-1  ↔  688ZZ_外圈-1
+    31.00 mm @  120°   摆臂_v3-1  ↔  桌面_参考-1
+    31.00 mm @  120°   摆臂_v3-1  ↔  2020型材_300-1
+    31.50 mm @   40°   夹紧轴环_8x18x9-1  ↔  688ZZ_外圈-1
+    31.87 mm @   40°   688ZZ_内圈-1  ↔  2020型材_300-1
+    34.00 mm @ -130°   夹紧轴环_8x18x9-1  ↔  桌面_参考-1
+    35.00 mm @  100°   2208电机包络-1  ↔  V4托板_v3-1
+    36.00 mm @ -130°   磁铁帽_v3-1  ↔  桌面_参考-1
+    37.00 mm @ -130°   波形垫圈_8-1  ↔  桌面_参考-1
+    37.70 mm @ -130°   688ZZ_内圈-2  ↔  桌面_参考-1
+    37.90 mm @ -130°   内圈垫片_v3_T1.0-1  ↔  桌面_参考-1
+    38.00 mm @  100°   2208电机包络-1  ↔  V4板包络-1
+    39.00 mm @  130°   转轴_D8x65-1  ↔  桌面_参考-1
+    39.33 mm @ -140°   夹紧轴环_8x18x9-1  ↔  V4托板_v3-1
+    40.00 mm @ -130°   磁铁_D6x2.5-1  ↔  桌面_参考-1
+    40.00 mm @  110°   2208电机包络-1  ↔  2020型材_300-1
+    40.00 mm @  120°   2208电机包络-1  ↔  桌面_参考-1
+saved err=0

@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="50mm" height="70mm" viewBox="0 0 50.0 70.0">
+<rect x="0" y="0" width="50" height="70" fill="white" stroke="black" stroke-width="0.35"/>
+<g fill="none" stroke="#aaa" stroke-width="0.22">
+<line x1="12" y1="12" x2="38" y2="58"/>
+<line x1="38" y1="12" x2="12" y2="58"/>
+<line x1="12" y1="12" x2="12" y2="58"/>
+<line x1="38" y1="12" x2="38" y2="58"/>
+<line x1="12" y1="35" x2="38" y2="35"/>
+<line x1="25" y1="0" x2="25" y2="70"/>
+</g>
+<g fill="#e8f2ff" stroke="#0057b8" stroke-width="0.25">
+<polygon points="22,19 28,19 25,28"/>
+<polygon points="22,32 28,32 25,23"/>
+<polygon points="22,38 28,38 25,47"/>
+<polygon points="22,51 28,51 25,42"/>
+<polygon points="21,5 29,5 25,13"/>
+<polygon points="21,65 29,65 25,57"/>
+<polygon points="5,28 11,33 5,38"/>
+<polygon points="19,28 13,33 19,38"/>
+<polygon points="5,42 11,47 5,52"/>
+<polygon points="19,42 13,47 19,52"/>
+<polygon points="31,28 37,33 31,38"/>
+<polygon points="45,28 39,33 45,38"/>
+<polygon points="31,42 37,47 31,52"/>
+<polygon points="45,42 39,47 45,52"/>
+</g>
+<g fill="none" stroke="#555" stroke-width="0.2" stroke-dasharray="1 0.8">
+<circle cx="12" cy="12" r="10.0"/>
+<circle cx="38" cy="12" r="10.0"/>
+<circle cx="12" cy="58" r="10.0"/>
+<circle cx="38" cy="58" r="10.0"/>
+</g>
+<g fill="none" stroke="#222" stroke-width="0.3">
+<circle cx="12" cy="12" r="6.0"/>
+<circle cx="12" cy="12" r="4.0"/>
+<line x1="10" y1="12" x2="14" y2="12"/>
+<line x1="12" y1="10" x2="12" y2="14"/>
+<circle cx="38" cy="12" r="6.0"/>
+<circle cx="38" cy="12" r="4.0"/>
+<line x1="36" y1="12" x2="40" y2="12"/>
+<line x1="38" y1="10" x2="38" y2="14"/>
+<circle cx="12" cy="58" r="6.0"/>
+<circle cx="12" cy="58" r="4.0"/>
+<line x1="10" y1="58" x2="14" y2="58"/>
+<line x1="12" y1="56" x2="12" y2="60"/>
+<circle cx="38" cy="58" r="6.0"/>
+<circle cx="38" cy="58" r="4.0"/>
+<line x1="36" y1="58" x2="40" y2="58"/>
+<line x1="38" y1="56" x2="38" y2="60"/>
+</g>
+<text x="1.5" y="68" font-size="1.9" fill="#555">50x70, centers 12mm from edges, solid circles D12/D8, dashed circles recommended D20 keep-out</text>
+</svg>

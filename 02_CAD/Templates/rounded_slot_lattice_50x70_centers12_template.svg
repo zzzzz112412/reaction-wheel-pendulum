@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="50mm" height="70mm" viewBox="0 0 50.0 70.0">
+<rect x="0" y="0" width="50" height="70" fill="white" stroke="black" stroke-width="0.3"/>
+<g fill="none" stroke="#d0d0d0" stroke-width="0.14" stroke-dasharray="0.8 0.8">
+<circle cx="12" cy="12" r="9.4"/>
+<circle cx="38" cy="12" r="9.4"/>
+<circle cx="12" cy="58" r="9.4"/>
+<circle cx="38" cy="58" r="9.4"/>
+</g>
+<g fill="#eaf4ff" stroke="#0057b8" stroke-width="0.18">
+<rect x="24.800" y="19.200" width="4.800" height="5.800" rx="1.200" ry="1.200"/>
+<rect x="10.400" y="27.200" width="4.800" height="5.800" rx="1.200" ry="1.200"/>
+<rect x="17.600" y="27.200" width="4.800" height="5.800" rx="1.200" ry="1.200"/>
+<rect x="24.800" y="27.200" width="4.800" height="5.800" rx="1.200" ry="1.200"/>
+<rect x="32.000" y="27.200" width="4.800" height="5.800" rx="1.200" ry="1.200"/>
+<rect x="39.200" y="27.200" width="4.800" height="5.800" rx="1.200" ry="1.200"/>
+<rect x="10.400" y="35.200" width="4.800" height="5.800" rx="1.200" ry="1.200"/>
+<rect x="17.600" y="35.200" width="4.800" height="5.800" rx="1.200" ry="1.200"/>
+<rect x="24.800" y="35.200" width="4.800" height="5.800" rx="1.200" ry="1.200"/>
+<rect x="32.000" y="35.200" width="4.800" height="5.800" rx="1.200" ry="1.200"/>
+<rect x="39.200" y="35.200" width="4.800" height="5.800" rx="1.200" ry="1.200"/>
+<rect x="17.600" y="43.200" width="4.800" height="5.800" rx="1.200" ry="1.200"/>
+<rect x="24.800" y="43.200" width="4.800" height="5.800" rx="1.200" ry="1.200"/>
+</g>
+<polygon points="25,29.5 30.5,35 25,40.5 19.5,35" fill="none" stroke="#999" stroke-width="0.22" stroke-dasharray="1 0.8"/>
+<g fill="none" stroke="#222" stroke-width="0.28">
+<circle cx="12" cy="12" r="6.0"/><circle cx="12" cy="12" r="4.0"/>
+<line x1="10.4" y1="12" x2="13.6" y2="12"/><line x1="12" y1="10.4" x2="12" y2="13.6"/>
+<circle cx="38" cy="12" r="6.0"/><circle cx="38" cy="12" r="4.0"/>
+<line x1="36.4" y1="12" x2="39.6" y2="12"/><line x1="38" y1="10.4" x2="38" y2="13.6"/>
+<circle cx="12" cy="58" r="6.0"/><circle cx="12" cy="58" r="4.0"/>
+<line x1="10.4" y1="58" x2="13.6" y2="58"/><line x1="12" y1="56.4" x2="12" y2="59.6"/>
+<circle cx="38" cy="58" r="6.0"/><circle cx="38" cy="58" r="4.0"/>
+<line x1="36.4" y1="58" x2="39.6" y2="58"/><line x1="38" y1="56.4" x2="38" y2="59.6"/>
+</g></svg>
