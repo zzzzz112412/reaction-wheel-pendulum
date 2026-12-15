@@ -1,0 +1,7 @@
+# 导轨小车打印件（v1）
+
+一台机器三种模式（A 飞轮 / B 小车 / C 两个一起）的导轨部分。接口尺寸、装配和调试见 [01_Docs/Rail_Interface.md](../../01_Docs/Rail_Interface.md)。
+
+- `rail_v1.py`：CadQuery 模型。所有接口尺寸在文件开头。`python rail_v1.py` 重新导出 `STL/` 和 `导轨_总装_v1.step`，并把小车从 −155 走到 +155 mm 做干涉检查。
+- `render_rail.py`：预览图（`xvfb-run -a python render_rail.py`），输出到 `预览/`。图里半透明的是电子舱、轴承座、G 字夹、拖链的包络。
+- `STL/`：打印件，黑色树脂 SLA，实心，不缩放。
