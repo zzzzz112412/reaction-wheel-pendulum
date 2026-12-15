@@ -46,8 +46,8 @@ CH_OUT = 4.5                   # 45-deg facet on the outer vertical edges (echoe
 MAIN = (BX0 - 2.0, BX1 + 8.0, 20.0, 100.0)      # x0,x1,y0,y1 -> -97,-37,20,100 (rear wall = I/O panel)
 BAY = (MAIN[0] - 10.0, MAIN[0], MAIN[2], 60.0)  # -107,-97,20,60: wire bay in front of the power terminal
 CELLAR = (BAY[0], MAIN[1], 54.55, MAIN[3])      # under-floor "cellar" behind the profile, over the table
-CELLAR_Z0 = -41.5                               # 1.5 mm above the profile bottom plane (Z=-43): free for the cart's carriage plate, touches nothing
-BTN_XZ = (BX + 10.0, -28.0)     # 16 mm latching metal button with ring LED, on the rear panel (between the standoff columns)
+CELLAR_Z0 = -41.0                               # 2 mm above the profile bottom plane (Z=-43): the cart adapter plate (top Y=-43) passes under it
+BTN_XZ = (BX + 10.0, -27.5)     # 16 mm latching metal button with ring LED, on the rear panel (between the standoff columns)
 GX12_XZ = (BX - 11.0, -30.0)   # GX12 6-pin aviation socket (Ø12.2 hole) on the rear panel: 24 V + cart signals from the drag chain
 
 PROFILE_Y = (32.0, 52.0)

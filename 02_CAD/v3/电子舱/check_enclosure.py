@@ -18,13 +18,13 @@ bought = {
     # 5-LED strip under the lid (12 x 34.7 x 2.6 incl. LEDs), sits in the 1.2 mm channel
     "LED灯条": E.rect(E.LED_X[0] - E.LED_PITCH / 2, E.LED_X[-1] + E.LED_PITCH / 2, E.LED_Y - 6, E.LED_Y + 6, E.LID0 - 1.4, E.LID0 + 1.2 - 0.01),
 }
-# cart version: timing belt Z(global) -56..-68 -> Y here 56..68, global Y -60..-50; carriage adapter plate under the profile (assumed 60 x 60 x 6, top = profile bottom Z=-43)
-cart_plate = E.rect(-100, -40, 12, 72, -49, -43).union(E.rect(-135, 45, 56, 68, -60, -50))
-solids = {"滑块转接板(假设60x60)": cart_plate, "底壳": base, "顶盖": lid, "视窗片": win, "V4板包络": env, "型材": prof, "轴承座(简化)": seat,
+# cart version: carriage adapter plate under the profile (assumed 60 x 60 x 6, top = profile bottom Z=-43)
+cart_plate = E.rect(-84, -6, 28, 56, -49, -43)   # Rail_Interface: X -84..-6, global Z -28..-56, Y -49..-43
+solids = {"滑块转接板": cart_plate, "底壳": base, "顶盖": lid, "视窗片": win, "V4板包络": env, "型材": prof, "轴承座(简化)": seat,
           "G字夹(X=-135)": clamp, "桌面": table, **bought}
 rows = []
 for (na, a), (nb, b) in itertools.combinations(solids.items(), 2):
-    if {na, nb} <= {"型材", "轴承座(简化)", "G字夹(X=-135)", "桌面", "滑块转接板(假设60x60)"} or {na, nb} == {"顶盖", "视窗片"}:
+    if {na, nb} <= {"型材", "轴承座(简化)", "G字夹(X=-135)", "桌面", "滑块转接板"} or {na, nb} == {"顶盖", "视窗片"}:
         continue
     try:
         v = a.intersect(b).val().Volume()
@@ -40,5 +40,6 @@ bb = base.val().BoundingBox()
 print("base X %.1f..%.1f  Y(-globalZ) %.1f..%.1f  Z %.1f..%.1f" % (bb.xmin, bb.xmax, bb.ymin, bb.ymax, bb.zmin, bb.zmax))
 print("gap to bearing seat flange (X=-26): %.1f mm" % (-26 - bb.xmax))
 print("gap to G-clamp at X=-135 (inner face -123): %.1f mm;  at X=-130: %.1f mm" % (bb.xmin + 123, bb.xmin + 118))
+print("lowest point of the base: Y %.1f (adapter plate top -43)" % bb.zmin)
 print("gap to arm plane (global Z=0): %.1f mm" % bb.ymin)
 print("gap lid underside to tallest board part: %.1f mm" % (E.LID0 - E.COMP_TOP))
