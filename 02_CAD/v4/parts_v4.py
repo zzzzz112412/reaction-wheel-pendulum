@@ -168,7 +168,7 @@ def seat_v4(boreD, marks):
 
 
 # ---------------------------------------------------------------- 2020 端盖
-def end_cap(sign=+1):
+def end_cap(sign=+1, x_end=150.0):
     """2020 欧标型材端盖：3 mm 面板 C1 倒角 + 中心 Ø4.2 孔里的十字弹性销 + 4 个卡进槽口的定位键。
     局部：面板在 x = 0 … 3（朝外），销/键往 −x 插进型材。sign=−1 时镜像到左端。"""
     yc, zc = YP - 10, (PZF + PZB) / 2
@@ -189,9 +189,10 @@ def end_cap(sign=+1):
     # 面板上的三角徽记（深 0.6）
     t = tri_prism(0, 0, 7.0, 0.5, True, 0, 1).rotate((0, 0, 0), (0, 1, 0), 90).translate((3 - 0.6, 0, 0))
     plate = plate.cut(t)
-    plate = plate.translate((150, yc, zc))
+    plate = plate.translate((0, yc, zc))
     if sign < 0:
         plate = plate.mirror("YZ")
+    plate = plate.translate((x_end, 0, 0))
     return plate
 
 
@@ -199,7 +200,7 @@ def end_cap(sign=+1):
 CLAMP = dict(W=24.0, T=12.0, Z_FRONT=-17.0, Y_TOP=-1.0, BAR_H=12.0, Z_BAR_BACK=-50.0, Y_BOTTOM=-90.0)
 
 
-def clamp_hood(xc=130.0, p=CLAMP, clr=0.8, t=1.6):
+def clamp_hood(xc=CLAMP_X[1], p=CLAMP, clr=0.8, t=1.6, dy=DY_BASE):
     """罩住 G 字夹的上横梁和桌沿外的竖梁（按 v3 的 G字夹包络：宽 24、竖梁厚 12）。
     从上面套下去，靠在上横梁顶面；底部和背面敞开，不碰丝杆和桌子。
     先量你买到的夹子，再改 CLAMP 里的 W / T 重新导出（见 README）。"""
@@ -229,7 +230,7 @@ def clamp_hood(xc=130.0, p=CLAMP, clr=0.8, t=1.6):
         for i, x in enumerate((-4.6, 4.6)):
             up = (i + j) % 2 == 0
             h = h.cut(tri_prism(x, y, side, 0.6, up, zface - 1.2, zface + 1))
-    return h.translate((xc, 0, 0))
+    return h.translate((xc, dy, 0))   # 小车版：夹子夹 2040 顶面，整体比 V3 低 39 mm
 
 
 if __name__ == "__main__":

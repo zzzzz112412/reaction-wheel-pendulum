@@ -94,15 +94,15 @@ def v4tray_v3():
     return t
 
 
-def profile2020():
+def profile2020(x0=-150.0, x1=150.0):
     yc, zc = YP - 10, (PZF + PZB) / 2
     h, s, d = 10, 3, 6
     p = [(yc - h, zc - h), (yc - h, zc - s), (yc - h + d, zc - s), (yc - h + d, zc + s), (yc - h, zc + s),
          (yc - h, zc + h), (yc - s, zc + h), (yc - s, zc + h - d), (yc + s, zc + h - d), (yc + s, zc + h),
          (yc + h, zc + h), (yc + h, zc + s), (yc + h - d, zc + s), (yc + h - d, zc - s), (yc + h, zc - s),
          (yc + h, zc - h), (yc + s, zc - h), (yc + s, zc - h + d), (yc - s, zc - h + d), (yc - s, zc - h)]
-    w = cq.Workplane("YZ", origin=(-150, 0, 0)).polyline(p).close().extrude(300)
-    return w.cut(cyl_x(yc, zc, 2.1, -151, 151))
+    w = cq.Workplane("YZ", origin=(x0, 0, 0)).polyline(p).close().extrude(x1 - x0)
+    return w.cut(cyl_x(yc, zc, 2.1, x0 - 1, x1 + 1))
 
 
 def clamp_env(xc):

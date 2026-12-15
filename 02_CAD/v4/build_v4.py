@@ -49,10 +49,19 @@ def hardware():
     hw["as5600_pivot"] = circ_xy(0, 0, 17.5, -60.1, -58.5)
     hw["v4_board"] = box(-105, -55, YP + 8, YP + 9.6, -80, -30)
     hw["v4_parts"] = box(-100, -62, YP + 9.6, YP + 14, -75, -38)
-    hw["profile"] = V3.profile2020()
-    hw["table"] = box(-260, 260, -73, -43, -400, PZF)
-    hw["clamp_r"] = V3.clamp_env(130)
-    hw["clamp_l"] = V3.clamp_env(-130)
+    hw["profile"] = V3.profile2020(SEG_X0, SEG_X1)
+    # 小车版的导轨部分（按 Rail_Interface v1；外购件包络）
+    hw["base2040"] = box(-395, 305, -82, -62, -72, -32)
+    hw["rail"] = box(-295, 205, -62, -54, -48, -36)
+    hw["carriage"] = box(-45 - 22.7, -45 + 22.7, -54, -49, -55.5, -28.5)
+    hw["adapter"] = box(-84, -6, -49, -43, -56, -28).union(box(-30, -6, -52, -45, -112, -56))
+    hw["stepper"] = box(215, 257, -50, -10, -107.4, -65.4)
+    hw["driver_box"] = box(210, 300, -82, -47, -150, -65)
+    hw["idler"] = box(-340, -300, -82, -50, -110, -74)
+    hw["limit_sw"] = box(150, 170, -62, -48, -70, -58).union(box(-206, -186, -62, -48, -70, -58))
+    hw["table"] = box(-500, 400, -112, -82, -400, PZF)
+    hw["clamp_r"] = V3.clamp_env(CLAMP_X[1]).translate((0, DY_BASE, 0))
+    hw["clamp_l"] = V3.clamp_env(CLAMP_X[0]).translate((0, DY_BASE, 0))
     # M4×8 圆头螺栓（飞轮，ISO 7380：头 Ø7.6 × 2.2）
     b = None
     for k in range(6):
@@ -90,10 +99,11 @@ def main(quick=False):
         print("  三角纹（通过壁厚检查 / 总数）:", info)
         seats[d] = s
         vols[f"轴承座_v4_D{d:.2f}"] = export(s, f"轴承座_v4_D{d:.2f}")
-    cap_r, cap_l = PV.end_cap(+1), PV.end_cap(-1)
+    cap_r, cap_l = PV.end_cap(+1, SEG_X1), PV.end_cap(-1, SEG_X0)
     vols["型材端盖_v4"] = export(cap_r, "型材端盖_v4")
-    hood = PV.clamp_hood(130)
+    hood = PV.clamp_hood(CLAMP_X[1])
     vols["G字夹罩_v4"] = export(hood, "G字夹罩_v4")
+    hood_l = PV.clamp_hood(CLAMP_X[0])
     tray = V3.v4tray_v3()          # V4 托板不改，继续打 v3/STL/V4托板_v3.STL
     json.dump(vols, open(out("STL", "_volumes.json"), "w"), ensure_ascii=False, indent=1)
 
@@ -101,7 +111,7 @@ def main(quick=False):
     A = {
         "fw_body": fw_place(fb), "fw_ring": fw_place(fm),
         "arm": arm, "arm_cover": cover, "seat": seats[16.05], "cap_r": cap_r, "cap_l": cap_l,
-        "hood_r": hood, "hood_l": hood.mirror("YZ"), "tray": tray,
+        "hood_r": hood, "hood_l": hood_l, "tray": tray,
     }
     A.update(hardware())
     for k, s in A.items():
