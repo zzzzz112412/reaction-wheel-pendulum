@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 760" width="1200" height="760" font-family="'Microsoft YaHei','PingFang SC','Noto Sans CJK SC',sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 1000" width="1200" height="1000" font-family="'Microsoft YaHei','PingFang SC','Noto Sans CJK SC',sans-serif">
   <defs>
     <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
       <feGaussianBlur stdDeviation="2.2" result="b"/>
@@ -26,51 +26,52 @@
     .zone{fill:none;stroke-width:1.5;stroke-dasharray:8 6}
   </style>
 
-  <rect width="1200" height="760" fill="#070b10"/>
-  <rect width="1200" height="760" fill="url(#grid)"/>
+  <rect width="1200" height="1000" fill="#070b10"/>
+  <rect width="1200" height="1000" fill="url(#grid)"/>
 
   <text x="30" y="42" fill="#00e5ff" font-size="24" font-weight="800" filter="url(#glow)">REACTION-WHEEL PENDULUM · V3 WIRING</text>
-  <text x="30" y="66" class="s">一维动量轮倒立摆 V3 接线总图 · 12 V 单电源 · DengFOC V4 只用 M0 通道 · 引脚以 V4 原理图和官方倒立摆例程为准</text>
+  <text x="30" y="66" class="s">一维动量轮倒立摆 V3 接线总图 · 24 V 单电源 · A/B/C 三模式（飞轮 + 导轨小车）· DengFOC V4 只用 M0 通道 · 引脚以 V4 原理图和官方倒立摆例程为准</text>
 
   <!-- zones -->
   <rect x="660" y="96" width="520" height="560" rx="14" class="zone" stroke="#ffb000"/>
   <text x="676" y="118" fill="#ffb000" class="lab">转动部分（摆臂上，跟着摆转 ±1.25 圈）</text>
   <rect x="20" y="96" width="620" height="560" rx="14" class="zone" stroke="#2f81f7"/>
-  <text x="36" y="118" fill="#2f81f7" class="lab">固定部分（2020 型材 / 底座上）</text>
+  <text x="36" y="118" fill="#2f81f7" class="lab">小车上（电子舱）· 左列 P1/P2/P5 实际装在导轨端盒</text>
 
   <!-- 12V adapter -->
   <rect x="40" y="140" width="150" height="76" class="box"/>
   <text x="54" y="166" class="t">P1 电源适配器</text>
-  <text x="54" y="186" class="s">12 V 3 A</text>
+  <text x="54" y="186" class="s">24 V 4 A</text>
   <text x="54" y="204" class="s">5.5×2.1 内正外负</text>
 
   <!-- DC jack -->
   <rect x="40" y="250" width="150" height="70" class="box"/>
-  <text x="54" y="276" class="t">P2 DC 母座</text>
-  <text x="54" y="296" class="pin">中心针 = +12V</text>
+  <text x="54" y="276" class="t">P2 DC 座·端盒</text>
+  <text x="54" y="296" class="pin">中心针 = +24V</text>
   <text x="54" y="311" class="pin">外壳/侧片 = GND</text>
   <path d="M115 216V250" class="w12" marker-end="url(#arr)"/>
 
   <!-- switch -->
   <rect x="250" y="140" width="190" height="128" class="box"/>
   <text x="264" y="166" class="t">P3 金属自锁按钮</text>
-  <text x="264" y="184" class="s">16 mm，环形灯 12 V</text>
-  <text x="264" y="206" class="pin">C   ← +12V 进</text>
-  <text x="264" y="222" class="pin">NO  → 保险丝</text>
+  <text x="264" y="184" class="s">16 mm，环形灯 24 V</text>
+  <text x="264" y="206" class="pin">C   ← GX12 1 (+24V)</text>
+  <text x="264" y="222" class="pin">NO  → V4 +</text>
   <text x="264" y="238" class="pin">LED+ ← 接 NO</text>
   <text x="264" y="254" class="pin">LED− ← 接 GND</text>
 
   <!-- fuse -->
   <rect x="250" y="300" width="190" height="56" class="box"/>
-  <text x="264" y="324" class="t">P5 保险丝 3 A 慢断</text>
-  <text x="264" y="343" class="s">5×20 线上保险丝座</text>
+  <text x="264" y="324" class="t">P5 保险丝 4 A·端盒</text>
+  <text x="264" y="343" class="s">后面并 TMC2209 VM + GX12 1</text>
 
   <!-- wires: jack+ to switch C -->
-  <path d="M190 270H220V202H250" class="w12"/>
+  <path d="M190 270H220V328H250" class="w12"/>
   <!-- switch NO to fuse -->
-  <path d="M440 218H462V328H440" class="w12"/>
+  <path d="M440 328H462V202H440" class="w12" stroke-dasharray="10 4"/>
+  <text x="468" y="276" fill="#ff5c5c" class="s" transform="rotate(-90 468 276)">拖链</text>
   <!-- fuse to V4 + -->
-  <path d="M250 328H225V450H300" class="w12" marker-end="url(#arr)"/>
+  <path d="M250 218H232V450H300" class="w12" marker-end="url(#arr)"/>
   <!-- GND: jack to V4 - and LED- -->
   <path d="M115 320V478H300" class="wgnd"/>
   <path d="M440 250H452V396H115" class="wgnd" stroke-dasharray="4 4"/>
@@ -130,10 +131,48 @@
   <path d="M790 500H870V380H900" class="wi2c0"/>
   <text x="876" y="520" fill="#00e5ff" class="lab">Encoder_0</text>
 
+  <!-- rail end -->
+  <rect x="20" y="676" width="1160" height="228" rx="14" class="zone" stroke="#ff4fd8"/>
+  <text x="36" y="698" fill="#ff4fd8" class="lab">导轨端（固定在 2040 上）· 经拖链连到小车上的 GX12</text>
+
+  <rect x="300" y="712" width="300" height="96" class="box" stroke="#ff4fd8"/>
+  <text x="316" y="736" class="t">R11 GX12 6 芯（电子舱 −X 侧）</text>
+  <text x="316" y="756" class="pin">1 +24V(保险丝后)  2 GND</text>
+  <text x="316" y="772" class="pin">3 3V3(扩展口)     4 STEP IO17</text>
+  <text x="316" y="788" class="pin">5 DIR IO16        6 LIMIT IO15</text>
+  <path d="M450 630V712" stroke="#ff4fd8" stroke-width="3" fill="none"/>
+  <text x="458" y="668" fill="#ff4fd8" class="s">扩展口 1 TX1/RX1 + 扩展口 2 IO15</text>
+
+  <path d="M600 760H700" stroke="#ff4fd8" stroke-width="5" fill="none" stroke-dasharray="10 5"/>
+  <text x="616" y="748" fill="#ff4fd8" class="s">R9 拖链</text>
+  <text x="610" y="782" fill="#ff4fd8" class="s">R10 6 芯线</text>
+
+  <rect x="700" y="712" width="210" height="110" class="box" stroke="#ff4fd8"/>
+  <text x="716" y="736" class="t">R7 TMC2209 + R8 底板</text>
+  <text x="716" y="756" class="pin">VM ← +24V   VIO ← 3V3</text>
+  <text x="716" y="772" class="pin">STEP/DIR ← GX12 4/5</text>
+  <text x="716" y="788" class="pin">EN → GND（常使能）</text>
+  <text x="716" y="804" class="pin">MS1/MS2 = 1/8 细分</text>
+
+  <rect x="950" y="712" width="200" height="80" class="box" stroke="#ff4fd8"/>
+  <text x="966" y="736" class="t">R3 42 步进电机</text>
+  <text x="966" y="756" class="pin">A+ A− B+ B− → 底板</text>
+  <text x="966" y="774" class="s">GT2 20T，40 mm/转</text>
+  <path d="M910 752H950" class="wph"/>
+
+  <rect x="40" y="712" width="230" height="120" class="box" stroke="#ff4fd8"/>
+  <text x="56" y="736" class="t">R12 限位开关 ×2</text>
+  <text x="56" y="756" class="pin">两端各 1，常闭 NC 串联</text>
+  <text x="56" y="772" class="pin">一头 → GX12 6 (LIMIT)</text>
+  <text x="56" y="788" class="pin">另一头 → GX12 2 (GND)</text>
+  <text x="56" y="806" class="s">小车板上：IO15 10k 上拉到 3V3</text>
+  <text x="56" y="822" class="s">+ 100 nF 到 GND；断开 = 触发</text>
+  <path d="M270 772H300" stroke="#ff4fd8" stroke-width="2.5" fill="none"/>
+
   <!-- legend -->
-  <g transform="translate(30,680)">
+  <g transform="translate(30,920)">
     <rect x="0" y="0" width="1140" height="60" rx="10" fill="#0e1620" stroke="#2c3e50"/>
-    <path d="M20 22H60" class="w12"/><text x="68" y="26" class="s">+12 V（20 AWG 红）</text>
+    <path d="M20 22H60" class="w12"/><text x="68" y="26" class="s">+24 V（20 AWG 红）</text>
     <path d="M200 22H240" class="wgnd"/><text x="248" y="26" class="s">GND（20 AWG 黑）</text>
     <path d="M380 22H420" class="wph"/><text x="428" y="26" class="s">电机三相</text>
     <path d="M520 22H560" class="wi2c0"/><text x="568" y="26" class="s">I²C 0：电机编码器</text>

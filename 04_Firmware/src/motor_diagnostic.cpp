@@ -9,7 +9,7 @@ constexpr int M0_PWM_C = 25;
 constexpr int MOTOR_ENABLE = 12;
 
 constexpr int MOTOR_POLE_PAIRS = 7;
-constexpr float SUPPLY_VOLTAGE = 12.0f;
+constexpr float SUPPLY_VOLTAGE = 24.0f;  // 24 V supply (Wiring_Guide 2.1)
 constexpr float VOLTAGE_LIMIT_MIN = 0.3f;
 constexpr float VOLTAGE_LIMIT_MAX = 4.0f;
 constexpr float DEFAULT_VOLTAGE_LIMIT = 1.2f;

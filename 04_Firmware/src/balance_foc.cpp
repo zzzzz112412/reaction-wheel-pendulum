@@ -18,7 +18,7 @@ constexpr uint8_t kAs5600Address = 0x36;
 }  // namespace Hardware
 
 namespace Limits {
-constexpr float kSupplyVoltage = 12.0f;
+constexpr float kSupplyVoltage = 24.0f;  // 24 V 4 A supply (Wiring_Guide 2.1); limits below unchanged
 constexpr float kBalanceVoltageLimit = 2.5f;
 constexpr float kMotorVoltageLimit = 6.0f;
 constexpr float kAlignVoltage = 1.5f;
