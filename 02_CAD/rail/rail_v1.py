@@ -201,9 +201,11 @@ def limit_seat(sign: int):
     x_trip = (ARM_X[1] if sign > 0 else ARM_X[0]) + sign * HARD   # 后伸臂端面在硬限位时的位置
     x_body = (x_trip + sign * 1.0, x_trip + sign * 21.0)
     xb = (min(x_body), max(x_body))
-    s = box(xb, (BASE_Y[1], BASE_Y[1] + 3.0), (SLOT_ACC_Z - 8, SLOT_ACC_Z + 8))
+    # 底板只到 Z −57：MGN12H 滑块底面离 2040 顶面只有 3 mm（Y −59），滑块宽到 Z −55.5，底板不能伸进去
+    # （v1 伸到 Z −54，和滑块底面 0 间隙，整机扫描查出来的）。M5 孔对准槽中心（v1 偏了 2.5，螺钉进不了槽口）。
+    s = box(xb, (BASE_Y[1], BASE_Y[1] + 3.0), (SLOT_ACC_Z - 8, -57.0))
     s = s.union(box(xb, (BASE_Y[1], -46.0), (SLOT_ACC_Z - 8, SLOT_ACC_Z - 4)))
-    s = s.cut(cyl_y((xb[0] + xb[1]) / 2, SLOT_ACC_Z + 2.5, BASE_Y[1] - 1, BASE_Y[1] + 4, M5_CL))
+    s = s.cut(cyl_y((xb[0] + xb[1]) / 2, SLOT_ACC_Z, BASE_Y[1] - 1, BASE_Y[1] + 4, M5_CL))
     for dx in (-4.75, 4.75):
         s = s.cut(cyl_z((xb[0] + xb[1]) / 2 + dx, -52.0, SLOT_ACC_Z - 9, SLOT_ACC_Z - 3, 2.2))  # KW10 2 × M2
     return chamfer_all(s, 0.5)

@@ -6,3 +6,5 @@
 - `render_rail.py`：预览图（`xvfb-run -a python render_rail.py`），输出到 `预览/`。图里半透明的是电子舱、轴承座、G 字夹、拖链的包络。
 - `annotate_rail.py`：带中文标注的说明图（`预览/导轨_说明_斜视.png`、`导轨_说明_俯视.png`）。
 - `STL/`：打印件，黑色树脂 SLA，实心，不缩放。
+- `rail_cosmetics.py`（第 2 轮）：外观件——电机罩、2040 前面的刻度尺（两段）、带指针的小车转接板 v2（替代 v1）。`python rail_cosmetics.py` 导出 `STL/*_v2.stl`。造型规则见 [01_Docs/Design_Language.md](../../01_Docs/Design_Language.md)。
+- 整机（摆 + 电子舱 + 导轨，真实几何）的干涉扫描和渲染在 [02_CAD/整机/](../整机/)。

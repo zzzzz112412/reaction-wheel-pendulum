@@ -30,6 +30,7 @@ import enclosure_v3 as E  # noqa: E402
 import flywheel_v4 as FW  # noqa: E402
 import parts_v4 as PV  # noqa: E402
 import rail_v1 as R  # noqa: E402
+import rail_cosmetics as RC  # noqa: E402
 
 MESH = os.path.join(HERE, "_mesh")
 TMP = tempfile.mkdtemp()
@@ -71,7 +72,7 @@ def build():
     add("电子舱顶盖", to_global(E.make_lid()), "cart", "resin")
     add("电子舱视窗", to_global(E.make_window()), "cart", "glass")
     add("V4主板", to_global(E.make_board_env()), "cart", "pcb")
-    add("滑块转接板", R.carriage_plate(), "cart", "resin")
+    add("滑块转接板", RC.carriage_plate_v2(), "cart", "resin")
     mv = R.env_moving(0)
     add("MGN12H滑块", mv["MGN12H"], "cart", "steel")
     # ---------------- 固定件
@@ -83,6 +84,9 @@ def build():
     add("惰轮", st["惰轮"], "fixed", "steel")
     add("驱动座", R.drive_seat(), "fixed", "resin")
     add("驱动座盖", R.drive_lid(), "fixed", "resin")
+    add("电机罩", RC.motor_hood(), "fixed", "resin")
+    add("刻度尺-X", RC.scale_strip(-1), "fixed", "resin")
+    add("刻度尺+X", RC.scale_strip(+1), "fixed", "resin")
     add("惰轮座", R.idler_seat(), "fixed", "resin")
     add("限位座+X", R.limit_seat(+1), "fixed", "resin")
     add("限位座-X", R.limit_seat(-1), "fixed", "resin")
@@ -128,39 +132,44 @@ MATED = {
         ("驱动座", "带轮"), ("惰轮座", "惰轮"), ("惰轮座", "2040导轨座"), ("惰轮座", "桌面"), ("限位座+X", "2040导轨座"),
         ("限位座-X", "2040导轨座"), ("拖链固定段", "桌面"), ("拖链固定段", "驱动座"), ("G字夹罩+X", "2040导轨座"),
         ("G字夹罩-X", "2040导轨座"), ("G字夹罩+X", "桌面"), ("G字夹罩-X", "桌面"), ("驱动座盖", "42步进"),
+        ("电机罩", "42步进"), ("电机罩", "驱动座"), ("刻度尺-X", "2040导轨座"), ("刻度尺+X", "2040导轨座"), ("刻度尺-X", "刻度尺+X"),
     ]
 }
 
 
 def sweep(M):
+    """逐对检查：每个运动件对每个“没和它配合”的零件单独算最小距离（只取最近的那个会被配合面挡住，漏掉别的）。"""
     groups = {g: [n for n, d in PARTS.items() if d["group"] == g] for g in ("rot", "cart", "fixed")}
-    fixed = trimesh.collision.CollisionManager()
-    for n in groups["fixed"]:
-        fixed.add_object(n, M[n])
     best = {}
 
+    def mgr(names, n, transforms=None):
+        m = trimesh.collision.CollisionManager()
+        for o in names:
+            if o != n and frozenset((n, o)) not in MATED:
+                m.add_object(o, M[o], transform=None if transforms is None else transforms[o])
+        return m
+
     def note(a, b, d, where):
-        if frozenset((a, b)) in MATED:
-            return
         k = (a, b)
         if k not in best or d < best[k][0]:
             best[k] = (d, where)
 
+    fixed_for = {n: mgr(groups["fixed"], n) for n in groups["cart"] + groups["rot"]}
     xs = list(range(-155, 156, 10)) + [155]
     for x in xs:
         T = trimesh.transformations.translation_matrix([x, 0, 0])
-        # 小车货物 ↔ 固定件
-        for n in groups["cart"]:
-            d, other = fixed.min_distance_single(M[n], transform=T, return_name=True)
+        for n in groups["cart"]:  # 小车货物 ↔ 固定件
+            d, other = fixed_for[n].min_distance_single(M[n], transform=T, return_name=True)
             note(n, other, d, f"x={x}")
-        cart = trimesh.collision.CollisionManager()
-        for n in groups["cart"]:
-            cart.add_object(n, M[n], transform=T)
-        for deg in range(0, 360, 10):
-            RT = T @ trimesh.transformations.rotation_matrix(math.radians(deg), [0, 0, 1])
-            for n in groups["rot"]:
-                for mgr in (fixed, cart):
-                    d, other = mgr.min_distance_single(M[n], transform=RT, return_name=True)
+        cart_t = {o: T for o in groups["cart"]}
+        for n in groups["rot"]:
+            cm = mgr(groups["cart"], n, cart_t)
+            for deg in range(0, 360, 10):
+                RT = T @ trimesh.transformations.rotation_matrix(math.radians(deg), [0, 0, 1])
+                for m_ in (fixed_for[n], cm):
+                    if not m_._objs:
+                        continue
+                    d, other = m_.min_distance_single(M[n], transform=RT, return_name=True)
                     note(n, other, d, f"x={x}, 摆 {deg}°")
     return best
 
@@ -189,7 +198,7 @@ def report(best):
 
 def glb(M, x=40.0, deg=0.0):
     """一个摆竖直、小车在 x 的整机 GLB（带颜色），可以直接在 Windows 3D 查看器 / 浏览器里转着看。"""
-    cols = dict(resin=[18, 18, 20, 255], brass=[200, 150, 60, 255], alu=[185, 188, 194, 255], steel=[120, 124, 130, 255],
+    cols = dict(resin=[18, 18, 20, 255], brass=[200, 150, 60, 255], alu=[38, 39, 42, 255], steel=[120, 124, 130, 255],
                 pcb=[20, 90, 50, 255], glass=[90, 60, 30, 150], belt=[30, 30, 32, 255], wood=[120, 92, 66, 255])
     sc = trimesh.Scene()
     T = trimesh.transformations.translation_matrix([x, 0, 0])

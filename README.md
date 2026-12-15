@@ -1,49 +1,73 @@
-# 一维动量轮倒立摆 · Reaction-Wheel Inverted Pendulum
+# MOMENTUM · 三模式动量轮倒立摆
 
-个人项目：单轴动量轮（反作用轮）倒立摆，目标是从自然下垂起摆，到顶端平衡住。
+个人项目：一台机器，三种玩法。单轴反作用轮倒立摆骑在一条直线导轨上，固件切换：
+
+| 模式 | 小车 | 飞轮 | 看点 |
+|---|---|---|---|
+| **A** | 锁住 | 起摆 + 平衡 | 反作用轮倒立摆（不装导轨也能单独用） |
+| **B** | 起摆 + 平衡 | 关掉 | 经典小车倒立摆 |
+| **C** | 起摆 + 抗大扰动 | 精细平衡 | 两个一起，最稳 |
+
+装好设置一次以后**不用电脑**：用手把摆推到一边扶 1 秒就能换模式 / 启动，电子舱顶上的灯条用颜色和图案告诉你它在干什么（[使用说明](01_Docs/Operation_Guide.md)）。
+
 机械部分按 MIE243 的工程设计流程自己设计（问题陈述 → Must/Should 规格 → 尺寸计算 → 加权矩阵比较概念 → 详细设计 → 验证计划）；[DengFOC 官方动量轮倒立摆](https://github.com/ToanTech/Inverted_Pendulum_DengFOC) 只作对照组。
 
-> **状态：** 设计阶段（V3）。CAD 和 STL 已出，打印件和新固件都还没做，也还没测试。
+> **状态（2026-12-15）：** 设计完成，整机真实模型全行程 × 整圈干涉检查通过，固件编译通过、控制核心主机闭环测试全过。打印件和外购件圣诞期间一起做，**还没在实物上测试**；飞轮电机扭矩、增益要上机再定。
 
-![V3 剖视图](01_Docs/assets/面试_剖视图/V3_剖视.png)
+![整机](02_CAD/整机/预览/整机_主视觉.png)
+
+## 交付物在哪
+
+| 要什么 | 看这里 |
+|---|---|
+| **打印**（全部 STL + 打印要求 + 树脂用量） | [Christmas_Build_Kit.md](01_Docs/Christmas_Build_Kit.md) 第 3 节；电子舱另有一个 3MF |
+| **买**（淘宝链接、参考价、数量） | [05_BOM/BOM_V3.md](05_BOM/BOM_V3.md)（由 `make_bom.py` 生成） |
+| **装配** | 摆和轴承座：[Christmas_Build_Kit.md](01_Docs/Christmas_Build_Kit.md) 第 6 节；导轨：[Rail_Interface.md](01_Docs/Rail_Interface.md) 第 4 节；电子舱：[Electronics_Enclosure.md](01_Docs/Electronics_Enclosure.md) 第 5 节 |
+| **接线** | [Wiring_Guide.md](01_Docs/Wiring_Guide.md)（接线总图、24 V 电源链、急停链、GX12 7 芯定义、上电顺序） |
+| **怎么用** | [Operation_Guide.md](01_Docs/Operation_Guide.md)（手势、灯条、演示循环、安全） |
+| **整机 3D 模型** | [02_CAD/整机/整机_总装.glb](02_CAD/整机/整机_总装.glb)（Windows 自带的 3D 查看器能直接打开）；干涉检查结果 [整机_干涉检查.md](02_CAD/整机/整机_干涉检查.md) |
+| **造型规则** | [Design_Language.md](01_Docs/Design_Language.md) |
 
 ## 硬件
 
 | 部分 | 选型 |
 |---|---|
-| 主控 / 驱动 | DengFOC V4（ESP32），只用 M0 通道，12 V 供电 |
-| 电机 | 2208-80T 云台电机（KV100，7 对极） |
+| 主控 / 驱动 | DengFOC V4（ESP32），M0 驱动飞轮，**24 V** 供电 |
+| 飞轮电机 | 2208-80T 云台电机（KV100，7 对极） |
 | 编码器 | 两个 AS5600（电机端 + 摆角端），各走一条 I²C |
 | 转轴 | Ø8 h6 钢轴 + 两个 688ZZ，跨距 30 mm |
-| 底座 | 2020 铝型材 + 两个 G 字夹夹在桌沿 |
-| 结构件 | SLA 光敏树脂打印，实心 |
+| 导轨 | 2040 × 700 底座 + MGN12 × 500 + MGN12H，G 字夹夹在桌沿 |
+| 小车驱动 | 42 步进 + GT2 20 齿，TMC2209（独立模式，1/8 细分） |
+| 急停 | 电子舱后面的灯环按钮：同时断飞轮和步进（PC817 使能链，插着 USB 也有效） |
+| 结构件 | SLA 光敏树脂，全部黑色，实心；金属只有飞轮的黄铜环 |
 
 ## 目录
 
 ```text
-01_Docs/        设计文档
-  Redesign_Spec.md        主设计文档：规格、尺寸计算、概念比较、验证计划、决定表
-  Christmas_Build_Kit.md  测量清单、打印清单、采购清单、装配步骤
-  Wiring_Guide.md         V3 接线方案：接线总图、电源链路、引脚表、上电顺序
-  Project_State.md        暑假版的接线、固件命令和测试记录
-  calc/                   尺寸计算和起摆仿真脚本（Python）
-  assets/                 概念图、剖视图
+01_Docs/        设计文档（Redesign_Spec 主设计文档，其余见上表）
+  calc/                   尺寸计算、小车仿真（Python）
 02_CAD/
-  v3/             当前版本：SolidWorks 零件和装配、STL/、api_scripts/（改尺寸后重跑的 C# 脚本）
-  v2/             上一版（只有飞轮、磁铁定心工装、推杆还在用）
-  根目录          暑假原版
-04_Firmware/      PlatformIO 工程（ESP32 / Arduino），各个测试程序是不同的 env
-05_BOM/           V3 采购清单 BOM_V3.md / .csv（带淘宝链接，make_bom.py 生成）
+  整机/          整机总装（真实几何）、干涉扫描、渲染：build_full.py / render_full.py
+  v4/            V4 外观件（CadQuery）：飞轮、摆臂、轴承座、端盖、G 字夹罩
+  v3/            V3 零件（SolidWorks）+ 电子舱/（CadQuery）
+  rail/          导轨小车打印件（CadQuery）：rail_v1.py + 第 2 轮外观件 rail_cosmetics.py
+  v2/            上一版（飞轮已被 v4 替代；磁铁定心工装、推杆还在用）
+04_Firmware/      PlatformIO 工程（ESP32 / Arduino）
+  src/momentum_main.cpp   三模式固件（env momentum）
+  lib/MomentumCore/       控制核心（纯 C++，主机测试 test/host/）
+05_BOM/           采购清单 BOM_V3.md / .csv（淘宝链接，make_bom.py 生成）
 ```
 
 ## 编译固件
 
-```powershell
+```bash
 cd 04_Firmware
-pio run -e balance_foc -t upload
+pio run -e momentum -t upload     # 三模式固件
+# 控制核心的主机闭环测试（不用板子）：
+g++ -std=c++17 -O2 -Ilib/MomentumCore/src test/host/test_core.cpp lib/MomentumCore/src/MomentumCore.cpp -o t && ./t
 ```
 
-`platformio.ini` 里每个 env 对应 `src/` 里的一个程序（`balance_foc`、`all_sensor_test`、`i2c_scan` 等）。
+其他 env（`all_sensor_test`、`i2c_scan`、`balance_foc` 等）是单项测试程序。
 
 ## 致谢与第三方内容
 
