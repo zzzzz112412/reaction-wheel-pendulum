@@ -136,7 +136,7 @@
   <text x="36" y="698" fill="#ff4fd8" class="lab">导轨端（固定在 2040 上）· 经拖链连到小车上的 GX12</text>
 
   <rect x="300" y="712" width="300" height="96" class="box" stroke="#ff4fd8"/>
-  <text x="316" y="736" class="t">R11 GX12 6 芯（电子舱 −X 侧）</text>
+  <text x="316" y="736" class="t">R11 GX12 6 芯（电子舱后面板）</text>
   <text x="316" y="756" class="pin">1 +24V(保险丝后)  2 GND</text>
   <text x="316" y="772" class="pin">3 3V3(扩展口)     4 STEP IO17</text>
   <text x="316" y="788" class="pin">5 DIR IO16        6 LIMIT IO15</text>
