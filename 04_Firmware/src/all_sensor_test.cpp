@@ -4,8 +4,8 @@
 constexpr uint8_t AS5600_ADDRESS = 0x36;
 constexpr uint8_t MPU6050_ADDRESS = 0x68;
 
-TwoWire sharedBus(0);    // Motor AS5600 + MPU6050: SDA IO4, SCL IO15
-TwoWire separateBus(1);  // Pivot AS5600: SDA IO19, SCL IO18
+TwoWire sharedBus(0);    // Motor AS5600 -> Encoder_0: SDA0 IO19, SCL0 IO18 (V3 wiring)
+TwoWire separateBus(1);  // Pivot AS5600 -> Encoder_1: SDA1 IO23, SCL1 IO5 (V3 wiring)
 
 bool writeRegister(TwoWire &bus, uint8_t address, uint8_t reg, uint8_t value) {
   bus.beginTransmission(address);
@@ -109,8 +109,8 @@ void setup() {
   Serial.begin(115200);
   delay(1200);
 
-  sharedBus.begin(4, 15, 100000);
-  separateBus.begin(19, 18, 100000);
+  sharedBus.begin(19, 18, 100000);
+  separateBus.begin(23, 5, 100000);
   const bool mpuWakeOk = writeRegister(sharedBus, MPU6050_ADDRESS, 0x6B, 0x01);
   writeRegister(sharedBus, MPU6050_ADDRESS, 0x6C, 0x00);
   writeRegister(sharedBus, MPU6050_ADDRESS, 0x1C, 0x00);

@@ -24,6 +24,7 @@
 01_Docs/        设计文档
   Redesign_Spec.md        主设计文档：规格、尺寸计算、概念比较、验证计划、决定表
   Christmas_Build_Kit.md  测量清单、打印清单、采购清单、装配步骤
+  Wiring_Guide.md         V3 接线方案：接线总图、电源链路、引脚表、上电顺序
   Project_State.md        暑假版的接线、固件命令和测试记录
   calc/                   尺寸计算和起摆仿真脚本（Python）
   assets/                 概念图、剖视图
@@ -32,7 +33,7 @@
   v2/             上一版（只有飞轮、磁铁定心工装、推杆还在用）
   根目录          暑假原版
 04_Firmware/      PlatformIO 工程（ESP32 / Arduino），各个测试程序是不同的 env
-05_BOM/           旧版 BOM（已过时，以 Christmas_Build_Kit.md 为准）
+05_BOM/           V3 采购清单 BOM_V3.md / .csv（带淘宝链接，make_bom.py 生成）
 ```
 
 ## 编译固件

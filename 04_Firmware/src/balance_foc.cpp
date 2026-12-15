@@ -9,10 +9,11 @@ constexpr int kMotorPwmC = 25;
 constexpr int kMotorEnable = 12;
 constexpr int kMotorPolePairs = 7;
 
-constexpr int kSharedSda = 4;   // Motor AS5600 (MPU6050 is not used)
-constexpr int kSharedScl = 15;
-constexpr int kPivotSda = 19;   // Pivot AS5600
-constexpr int kPivotScl = 18;
+// V3 wiring (01_Docs/Wiring_Guide.md): same as the official DengFOC pendulum.
+constexpr int kSharedSda = 19;  // Motor AS5600 -> Encoder_0 (SDA0)
+constexpr int kSharedScl = 18;  // SCL0
+constexpr int kPivotSda = 23;   // Pivot AS5600 -> Encoder_1 (SDA1)
+constexpr int kPivotScl = 5;    // SCL1
 constexpr uint8_t kAs5600Address = 0x36;
 }  // namespace Hardware
 

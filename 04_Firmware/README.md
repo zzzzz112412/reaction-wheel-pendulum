@@ -6,6 +6,11 @@ limits, and control gains have been verified.
 
 ## Wiring
 
+> **V3 (current):** see [01_Docs/Wiring_Guide.md](../01_Docs/Wiring_Guide.md). Motor AS5600 on
+> Encoder_0 (SDA IO19 / SCL IO18), pivot AS5600 on Encoder_1 (SDA IO23 / SCL IO5),
+> M0 phases IO32/33/25, enable IO12, no MPU6050. The table below is the old
+> sensing-only `main.cpp` (`Config.h`) layout and is kept for reference only.
+
 | Device | Signal | DengFOC V4 / ESP32 Pin |
 | --- | --- | --- |
 | Pivot AS5600 | `3V3` | `3V3` |

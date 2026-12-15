@@ -72,13 +72,13 @@ void setup() {
   Serial.begin(115200);
   delay(1200);
 
-  sharedBus.begin(4, 15, 100000);
-  separateBus.begin(19, 18, 100000);
+  sharedBus.begin(19, 18, 100000);
+  separateBus.begin(23, 5, 100000);
 
   Serial.println();
   Serial.println("Safe two-bus I2C diagnostic; motor output is disabled.");
-  Serial.println("Expected shared bus: 0x36 (motor AS5600) and 0x68 (MPU6050)");
-  Serial.println("Expected separate bus: 0x36 (pivot AS5600)");
+  Serial.println("Expected shared bus (Encoder_0, IO19/IO18): 0x36 (motor AS5600)");
+  Serial.println("Expected separate bus (Encoder_1, IO23/IO5): 0x36 (pivot AS5600)");
 }
 
 void loop() {
@@ -87,6 +87,6 @@ void loop() {
   scanSharedAt(25000);
   scanSharedAt(50000);
   scanSharedAt(100000);
-  scanBus(separateBus, "Separate bus", 19, 18);
+  scanBus(separateBus, "Separate bus", 23, 5);
   delay(3000);
 }
