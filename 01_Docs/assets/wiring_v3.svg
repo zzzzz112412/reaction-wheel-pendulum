@@ -86,8 +86,8 @@
   <text x="316" y="542" class="pin">[Encoder_1]  SDA1 IO23 SCL1 IO5</text>
   <text x="316" y="562" class="pin">[USB-C]      CH340 串口 115200</text>
   <text x="316" y="582" class="pin">[M1_OUT]     不接</text>
-  <text x="316" y="602" class="pin">[IO4/IO15 GH1.25]  不接（旧 MPU 口）</text>
-  <text x="316" y="620" class="s">板载 RGB 灯 IO2（原理图标注，可做状态灯）</text>
+  <text x="316" y="602" class="pin">[扩展口2 IO4]  状态灯条 DIN（330Ω）</text>
+  <text x="316" y="620" class="s">电源件装进电子舱后面板（PR #2）</text>
 
   <!-- PC -->
   <rect x="40" y="560" width="150" height="70" class="box"/>
