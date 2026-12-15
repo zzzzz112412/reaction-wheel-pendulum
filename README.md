@@ -22,7 +22,7 @@
 |---|---|
 | **打印**（全部 STL + 打印要求 + 树脂用量） | [Christmas_Build_Kit.md](01_Docs/Christmas_Build_Kit.md) 第 3 节；电子舱另有一个 3MF |
 | **买**（淘宝链接、参考价、数量） | [05_BOM/BOM_V3.md](05_BOM/BOM_V3.md)（由 `make_bom.py` 生成） |
-| **方案比较** | 小车驱动 8 个方案加权打分：[Drive_Concept_Selection.md](01_Docs/Drive_Concept_Selection.md) |
+| **方案比较** | 小车驱动 10 个方案加权打分：[Drive_Concept_Selection.md](01_Docs/Drive_Concept_Selection.md) |
 | **装配** | 摆和轴承座：[Christmas_Build_Kit.md](01_Docs/Christmas_Build_Kit.md) 第 6 节；导轨：[Rail_Interface.md](01_Docs/Rail_Interface.md) 第 4 节；电子舱：[Electronics_Enclosure.md](01_Docs/Electronics_Enclosure.md) 第 5 节 |
 | **接线** | [Wiring_Guide.md](01_Docs/Wiring_Guide.md)（接线总图、24 V 电源链、急停链、GX12 7 芯定义、上电顺序） |
 | **怎么用** | [Operation_Guide.md](01_Docs/Operation_Guide.md)（手机网页、手势、灯条、演示循环、安全） |
