@@ -8,7 +8,7 @@
 | **B** | 起摆 + 平衡 | 驱动关断，自由转 | 经典小车倒立摆 |
 | **C** | 起摆 + 大幅抗推 | 精细平衡 | 两个一起，最稳、最好看 |
 
-相关文件：打印件 [02_CAD/rail/](../02_CAD/rail/)（CadQuery，`rail_v1.py`）；仿真 [calc/cart_sim.py](calc/cart_sim.py) → [calc/cart_results.md](calc/cart_results.md)；固件 env `momentum`（[04_Firmware/src/momentum_main.cpp](../04_Firmware/src/momentum_main.cpp)，控制核心 [lib/MomentumCore](../04_Firmware/lib/MomentumCore/src/)）；采购和接线在 PR #1 的 `05_BOM/BOM_V3` 和 `Wiring_Guide.md`；电子舱的 GX12 在 PR #2。
+相关文件：打印件 [02_CAD/rail/](../02_CAD/rail/)（CadQuery，`rail_v1.py`）；仿真 [calc/cart_sim.py](calc/cart_sim.py) → [calc/cart_results.md](calc/cart_results.md)；固件 env `momentum`（[04_Firmware/src/momentum_main.cpp](../04_Firmware/src/momentum_main.cpp)，控制核心 [lib/MomentumCore](../04_Firmware/lib/MomentumCore/src/)）；采购和接线在 [05_BOM/BOM_V3.md](../05_BOM/BOM_V3.md) 和 [Wiring_Guide.md](Wiring_Guide.md)；电子舱见 [Electronics_Enclosure.md](Electronics_Enclosure.md)；V4 外观件见 [02_CAD/v4/README.md](../02_CAD/v4/README.md)。
 
 ![总装预览](../02_CAD/rail/预览/导轨_总装_正面.png)
 
@@ -91,14 +91,14 @@
 6. **惰轮座。** M5 × 30 竖着穿过上层、惰轮、下层，下面 M5 防松螺母。法兰 2 × M5 先轻拧。
 7. **皮带。** 一头塞进转接板皮带夹缝，绕电机带轮、惰轮回来，另一头也塞进缝，2 × M3 夹紧。惰轮座往 −X 拉到皮带按下去约 3–5 mm 的松紧，拧紧法兰螺丝。
 8. **限位开关。** 两个限位座拧在 Z −62 槽上（+X 那个开关杆的触点在 X +149，−X 那个在 X −185），用手推小车确认臂端面能按响开关，而且推到底时开关本体没被压坏。
-9. **拖链。** 定端拧在驱动座 −X 面，动端拧在转接板的拖链片上，中间侧躺在桌面上。6 芯线从驱动座里穿过拖链到电子舱后面板的 GX12。推着小车走全程，拖链不能卡、线不能绷。
+9. **拖链。** 定端拧在驱动座 −X 面，动端拧在转接板的拖链片上，中间侧躺在桌面上。7 芯线从驱动座里穿过拖链到电子舱后面板的 GX12。推着小车走全程，拖链不能卡、线不能绷。
 10. **锁块（模式 A 演示用，可选）。** 小车推到 x = 0，锁块从上面卡住后伸臂，2 × M5 拧进 Z −62 槽。
 
 ## 5. 电气（详细见 PR #1 的 Wiring_Guide）
 
 - 24 V 电源进驱动座的 DC 座 → 4 A 慢断保险丝 → 分两路：TMC2209 VM（并 100 µF/35 V）和拖链里的 24 V → 电子舱 GX12 → 按钮 → V4。
-- GX12 6 芯：24V、GND、3V3、STEP、DIR、LIMIT。STEP = **IO17**（扩展口 1 的 TX1），DIR = **IO16**（RX1），LIMIT = **IO15**（扩展口 2，和灯条 IO4 共用那根 GH 线）。
-- TMC2209：独立模式（不接 UART），EN 接地，MS1/MS2 设 1/8 细分。VIO 用 V4 的 3V3，所以**按按钮断 V4 的同时，TMC2209 没了 VIO 也会关输出**，等于一个总急停。
+- GX12 7 芯：24V、GND、3V3、STEP、DIR、LIMIT、急停使能（按钮后的 24 V，经 PC817 控制 TMC2209 的 EN，插着 USB 按按钮也能停步进）。STEP = **IO17**（扩展口 1 的 TX1），DIR = **IO16**（RX1），LIMIT = **IO15**（扩展口 2，和灯条 IO4 共用那根 GH 线）。
+- TMC2209：独立模式（不接 UART），MS1/MS2 设 1/8 细分，VIO 用 V4 的 3V3。EN 由急停链控制：按钮后的 24 V 经 GX12 第 7 脚点亮 PC817，把 EN 拉低；**按按钮 = 飞轮和步进一起停，插着 USB 也一样**（Wiring_Guide 4B 节）。
 - 两个限位开关常闭、串联接地，IO15 上拉 10 kΩ。任何一个被按下或者线断了，IO15 变高，固件立即停机。IO15 是启动配置脚，上电时为低只会关掉启动日志，不影响启动。
 - 固件里供电电压 24 V。**固件没改到 24 V 之前不要接 24 V。**
 

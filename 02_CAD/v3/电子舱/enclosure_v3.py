@@ -48,7 +48,7 @@ BAY = (MAIN[0] - 10.0, MAIN[0], MAIN[2], 60.0)  # -107,-97,20,60: wire bay in fr
 CELLAR = (BAY[0], MAIN[1], 54.55, MAIN[3])      # under-floor "cellar" behind the profile, over the table
 CELLAR_Z0 = -41.0                               # 2 mm above the profile bottom plane (Z=-43): the cart adapter plate (top Y=-43) passes under it
 BTN_XZ = (BX + 10.0, -27.5)     # 16 mm latching metal button with ring LED, on the rear panel (between the standoff columns)
-GX12_XZ = (BX - 11.0, -30.0)   # GX12 6-pin aviation socket (Ø12.2 hole) on the rear panel: 24 V + cart signals from the drag chain
+GX12_XZ = (BX - 11.0, -30.0)   # GX12 7-pin aviation socket (Ø12.2 hole) on the rear panel: 24 V + cart signals from the drag chain
 
 PROFILE_Y = (32.0, 52.0)
 LEG_F = (26.85, 31.85)
@@ -216,9 +216,9 @@ def make_lid():
     g_o = octagon(WIN[0] - WIN_LEDGE - 3.5, WIN[1] + WIN_LEDGE + 3.5, WIN[2] - WIN_LEDGE - 3.5, WIN[3] + WIN_LEDGE + 3.5, WIN_CH + 2.3)
     g_i = octagon(WIN[0] - WIN_LEDGE - 2.5, WIN[1] + WIN_LEDGE + 2.5, WIN[2] - WIN_LEDGE - 2.5, WIN[3] + WIN_LEDGE + 2.5, WIN_CH + 1.9)
     lid = lid.cut(g_o.extrude(1).translate((0, 0, LID1 - 0.5)).cut(g_i.extrude(2).translate((0, 0, LID1 - 1))))
-    # wordmark on the rear strip of the lid
-    # wordmark on the rear strip of the lid, readable from the table side (rotated 180 deg)
-    pl = cq.Plane(origin=(BX, (WIN[3] + WIN_LEDGE + MAIN[3] + T) / 2 + 0.3, LID1 - 0.5), xDir=(-1, 0, 0), normal=(0, 0, 1))
+    # wordmark on the rear strip of the lid, readable from the audience side (+Z global, the flywheel face):
+    # whole machine uses one viewing convention, see 01_Docs/Design_Language.md
+    pl = cq.Plane(origin=(BX, (WIN[3] + WIN_LEDGE + MAIN[3] + T) / 2 - 0.3, LID1 - 0.5), xDir=(1, 0, 0), normal=(0, 0, 1))
     lid = lid.cut(cq.Workplane(pl).text("MOMENTUM  V3", 3.6, 1.0, font="DejaVu Sans", kind="bold"))
     # light pipes Ø3 (press fit Ø3.05) and the LED-strip channel underneath (10.4 wide, 1.2 deep)
     for x in LED_X:
