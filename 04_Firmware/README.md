@@ -62,3 +62,11 @@ separately until the final IMU mounting orientation is known.
    angular-rate response.
 7. Record mass, center-of-mass distance, and reaction-wheel inertia before adding
    PID or LQR motor control.
+
+## Three-mode firmware (env `momentum`)
+
+Rail cart + reaction wheel, modes A / B / C. Control core in `lib/MomentumCore`
+(host-tested in `test/host/test_core.cpp`), hardware glue in
+`src/momentum_main.cpp`. Pinned to `espressif32@6.9.0` because the bundled
+SimpleFOC 2.3.3 does not build on Arduino-ESP32 3.x. Wiring, commands and the
+bring-up order: `01_Docs/Rail_Interface.md`.

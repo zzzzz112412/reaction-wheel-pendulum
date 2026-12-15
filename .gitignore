@@ -30,3 +30,9 @@ __pycache__/
 Thumbs.db
 desktop.ini
 .DS_Store
+
+# V4 CadQuery 总装网格（build_v4.py 生成，只用于渲染和干涉扫描）
+02_CAD/v4/_assembly/
+
+# 整机总装网格（build_full.py 生成）
+02_CAD/整机/_mesh/
