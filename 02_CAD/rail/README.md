@@ -8,3 +8,4 @@
 - `STL/`：打印件，黑色树脂 SLA，实心，不缩放。
 - `rail_cosmetics.py`（第 2 轮）：外观件——电机罩、2040 前面的刻度尺（两段）、带指针的小车转接板 v2（替代 v1）。`python rail_cosmetics.py` 导出 `STL/*_v2.stl`。造型规则见 [01_Docs/Design_Language.md](../../01_Docs/Design_Language.md)。
 - 整机（摆 + 电子舱 + 导轨，真实几何）的干涉扫描和渲染在 [02_CAD/整机/](../整机/)。
+- `rail_cosmetics.py` 第 4 轮加 `clamp_pad()`（F 夹垫块，STL/F夹垫块_v2.stl）和 `fclamp_env()`（F 夹最坏情况外形，只查干涉）。夹子位置 X −375、+290。

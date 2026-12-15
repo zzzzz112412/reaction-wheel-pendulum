@@ -1,7 +1,7 @@
 """飞轮_v4：后掠镂空辐条 + 金属配重环 + 刻在端面上的刻度。
 局部坐标：Z = 电机轴，z = 0 是贴转子顶面的面，z = +4 是朝外（观众一侧）的外端面；
 总装里平移到 (0, 120, 34)（转子顶面 Z = 34，见 j_asm.cs）。
-和飞轮_v2 的接口完全相同：3 × M2（r = 6.2，Ø4.2 × 2 沉孔），中心 Ø3 通孔 + 电机侧 Ø8 × 2 让位，
+和飞轮_v2 的接口兼容：3 × M2 径向长孔（r = 5.6…7.2，含 V2 的 6.2；Ø4.2 × 2 沉孔），中心 Ø3 通孔 + 电机侧 Ø8 × 2 让位，
 轮缘 6 个 M4 孔在 r = 55（角度 0/60/…/300）。外包络不超过 v2（Ø120，z −8 … 4），
 所以 v3 的整圈干涉扫描结果仍然有效。"""
 import math
@@ -94,11 +94,11 @@ def body(p=P):
             t = box(r0, 48.8, -0.35, 0.35, F - 0.6, F + 1)
         b = b.cut(t.rotate((0, 0, 0), (0, 0, 1), ang))
     # 轮毂：3 × M2 + 沉孔、中心孔、电机侧让位
+    # 径向长孔：孔圆直径 Ø11.2 … Ø14.4 都能装（V2 实装过的是 Ø12.4），不用量转子
     for k in range(3):
-        a = math.radians(120 * k)
-        x, y = 6.2 * math.cos(a), 6.2 * math.sin(a)
-        b = b.cut(circ_xy(x, y, 1.1, -1, F + 1))
-        b = b.cut(circ_xy(x, y, 2.1, F - 2, F + 1))
+        rot = lambda w: w.rotate((0, 0, 0), (0, 0, 1), 120 * k)
+        b = b.cut(rot(_rslot(5.6, 7.2, 1.15, -1, F + 1)))
+        b = b.cut(rot(_rslot(5.6, 7.2, 2.1, F - 2, F + 1)))
     b = b.cut(circ_xy(0, 0, 1.5, -1, F + 1))
     b = b.cut(circ_xy(0, 0, 4.0, -1, 2))
     # M4 孔：底孔 Ø3.3 攻丝，穿通
@@ -117,6 +117,12 @@ def body(p=P):
     mark = tri_prism(0, 0, 3.0, 0.3, True, F - 0.6, F + 1).rotate((0, 0, 0), (0, 0, 1), -90).translate((8.3, 0, 0))
     b = b.cut(mark.rotate((0, 0, 0), (0, 0, 1), 60))
     return b
+
+
+def _rslot(r0, r1, rad, z0, z1):
+    """沿 +X 的径向长孔，两端圆心在 r0、r1，半宽 rad。"""
+    w = cq.Workplane("XY", origin=(0, 0, z0)).center((r0 + r1) / 2, 0).slot2D(r1 - r0 + 2 * rad, 2 * rad).extrude(z1 - z0)
+    return w
 
 
 def metal_ring(p=P):
