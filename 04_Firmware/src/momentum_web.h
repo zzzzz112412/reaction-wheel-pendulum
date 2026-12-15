@@ -1,6 +1,7 @@
 // Phone control for the momentum firmware: the ESP32 opens its own Wi-Fi
 // hotspot and serves one page (mode, start/stop, set-up, tuning, live plot).
-// USB is then only needed to flash the firmware.
+// USB is then only needed for the very first flash: later builds go over
+// Wi-Fi (ArduinoOTA, env momentum_ota), only while the machine is idle.
 //
 // Threading: the web server runs in its own task on core 0 (with the Wi-Fi
 // stack); the control loop stays alone on core 1. The two only meet through
@@ -35,5 +36,6 @@ void begin(bool enabled);                 // starts the hotspot + server task
 void publish(const Snapshot& s);          // loop -> web (cheap, call at ~20 Hz)
 bool nextCommand(char* buf, size_t len);  // web -> loop, non-blocking
 const char* ssid();
+bool otaBusy();  // a Wi-Fi firmware upload is running: keep every output off
 
 }  // namespace web

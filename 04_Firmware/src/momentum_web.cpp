@@ -1,5 +1,6 @@
 #include "momentum_web.h"
 
+#include <ArduinoOTA.h>
 #include <WebServer.h>
 #include <WiFi.h>
 
@@ -89,9 +90,21 @@ void sendState() {
   server->send(200, "application/json", String(head) + msg + "\"}");
 }
 
+volatile bool otaOn = false;
+
+// Wi-Fi firmware update only while the machine is idle (SAFE / READY / FAULT):
+// nothing can be flashed while it is swinging or balancing.
+bool idleForOta() {
+  portENTER_CRITICAL(&mux);
+  const bool idle = !strcmp(snap.state, "SAFE") || !strcmp(snap.state, "READY") || !strcmp(snap.state, "FAULT");
+  portEXIT_CRITICAL(&mux);
+  return idle;
+}
+
 void serverTask(void*) {
   for (;;) {
     server->handleClient();
+    if (otaOn || idleForOta()) ArduinoOTA.handle();
     vTaskDelay(pdMS_TO_TICKS(2));
   }
 }
@@ -138,6 +151,12 @@ void begin(bool enabled) {
   });
   server->onNotFound([] { server->send_P(200, "text/html; charset=utf-8", kPage); });  // captive-ish
   server->begin();
+  ArduinoOTA.setHostname(ssidBuf);
+  ArduinoOTA.setPassword("momentum");
+  ArduinoOTA.onStart([] { otaOn = true; con.println("OTA: firmware update started, outputs off."); });
+  ArduinoOTA.onEnd([] { con.println("OTA: done, rebooting."); });
+  ArduinoOTA.onError([](ota_error_t e) { otaOn = false; con.printf("OTA error %u\n", e); });
+  ArduinoOTA.begin();
   xTaskCreatePinnedToCore(serverTask, "web", 6144, nullptr, 1, nullptr, 0);  // core 0, low priority
 }
 
@@ -153,5 +172,7 @@ bool nextCommand(char* buf, size_t len) {
 }
 
 const char* ssid() { return ssidBuf; }
+
+bool otaBusy() { return otaOn; }
 
 }  // namespace web
