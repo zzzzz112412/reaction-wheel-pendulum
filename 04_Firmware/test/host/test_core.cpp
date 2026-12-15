@@ -3,6 +3,7 @@
 //   g++ -std=c++17 -O2 -I../../lib/MomentumCore/src test_core.cpp ../../lib/MomentumCore/src/MomentumCore.cpp -o t && ./t
 #include <cmath>
 #include <cstdio>
+#include <string>
 
 #include "MomentumCore.h"
 
@@ -215,6 +216,13 @@ int main() {
     c.step(z);
     check(c.state() == State::FAULT, "open limit switch trips a fault");
     check(!c.setMode(Mode::A_WHEEL, z, &why), "mode change refused in FAULT");
+    c.request(Request::CLEAR, z, &why);
+    z.limitOk = true;
+    check(c.request(Request::SWING, z, &why), "swing accepted again after CLEAR");
+    z.x = 0.125; z.xDot = 1.0;  // inside the soft limit but needs 33 mm to stop
+    c.step(z);
+    check(c.state() == State::FAULT && std::string(c.fault()) == "cart would overrun the end",
+          "fast cart near the end trips before the soft limit (braking distance)");
   }
   {  // gesture UI
     GestureUi ui;

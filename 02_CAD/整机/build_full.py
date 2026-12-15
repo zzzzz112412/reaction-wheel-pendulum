@@ -1,0 +1,216 @@
+"""整机总装（真实几何，不是包络）：V4 外观件 + 电子舱 + 导轨小车，放在同一个坐标系里。
+
+做三件事：
+  1. 把所有零件网格化，写 _mesh/（gitignore，给渲染和扫描用）和 整机_总装.glb（可以直接拖进浏览器/Windows 3D 查看器看）
+  2. 全行程 × 整圈干涉扫描：小车 x = -155…+155，摆 360°，算最小间隙，写 整机_干涉检查.md
+  3. 整机渲染图（render_full.py，用 VTK）
+
+坐标：V3 全局坐标（02_CAD/v3/api_scripts/j_parts.cs）。原点在臂毂内端面的轴心，X 沿桌沿，Y 向上，
+Z 指向摆臂（= 观众那一面，见 01_Docs/Design_Language.md）。
+运行：  python build_full.py          （约 2–3 分钟，需要 cadquery trimesh python-fcl）
+"""
+import json
+import math
+import os
+import sys
+import tempfile
+
+import cadquery as cq
+import numpy as np
+import trimesh
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+CAD = os.path.dirname(HERE)
+for sub in ("v4", "rail", os.path.join("v3", "电子舱")):
+    sys.path.insert(0, os.path.join(CAD, sub))
+
+import build_v4 as BV  # noqa: E402
+import common as C  # noqa: E402
+import enclosure_v3 as E  # noqa: E402
+import flywheel_v4 as FW  # noqa: E402
+import parts_v4 as PV  # noqa: E402
+import rail_v1 as R  # noqa: E402
+
+MESH = os.path.join(HERE, "_mesh")
+TMP = tempfile.mkdtemp()
+
+# 材质分组（渲染用）：resin 黑色树脂，brass 黄铜，alu 铝型材，steel 钢/外购件，pcb，glass 茶色视窗，belt 皮带，wood 桌面
+# 运动分组：rot = 跟摆一起转（也跟小车走），cart = 跟小车走，fixed = 不动
+PARTS = {}
+
+
+def add(name, shape, group, mat):
+    PARTS[name] = dict(shape=shape, group=group, mat=mat)
+
+
+def build():
+    # ---------------- 摆（转动件）
+    fw_place = lambda s: s.translate((0, C.L_ARM, C.Z_ROTOR_TOP))
+    add("飞轮", fw_place(FW.body()), "rot", "resin")
+    add("黄铜环", fw_place(FW.metal_ring()), "rot", "brass")
+    add("摆臂", PV.arm_v4(), "rot", "resin")
+    add("走线槽盖", PV.arm_cover(), "rot", "resin")
+    hw = BV.hardware()
+    add("飞轮螺栓", hw["fw_bolts"], "rot", "steel")
+    add("电机底座", hw["motor_base"], "rot", "steel")
+    add("电机转子", hw["motor_bell"], "rot", "steel")
+    add("电机端AS5600", hw["as5600_motor"], "rot", "pcb")
+    add("转轴", hw["shaft"], "rot", "steel")
+    add("轴环", hw["collar"], "rot", "steel")
+    # ---------------- 小车上的货物
+    seat, _ = PV.seat_v4(16.05, 1)
+    add("轴承座", seat, "cart", "resin")
+    add("轴承", hw["bearing_out"], "cart", "steel")
+    add("摆角AS5600", hw["as5600_pivot"], "cart", "pcb")
+    add("2020小车段", hw["profile"], "cart", "alu")
+    add("型材端盖+X", PV.end_cap(+1, C.SEG_X1), "cart", "resin")
+    add("型材端盖-X", PV.end_cap(-1, C.SEG_X0), "cart", "resin")
+    # 电子舱：它自己的 CAD 坐标是 (X, -Z, Y)，绕 X 转 -90° 回到全局
+    to_global = lambda s: s.rotate((0, 0, 0), (1, 0, 0), -90)
+    add("电子舱底壳", to_global(E.make_base()), "cart", "resin")
+    add("电子舱顶盖", to_global(E.make_lid()), "cart", "resin")
+    add("电子舱视窗", to_global(E.make_window()), "cart", "glass")
+    add("V4主板", to_global(E.make_board_env()), "cart", "pcb")
+    add("滑块转接板", R.carriage_plate(), "cart", "resin")
+    mv = R.env_moving(0)
+    add("MGN12H滑块", mv["MGN12H"], "cart", "steel")
+    # ---------------- 固定件
+    st = R.env_static()
+    add("2040导轨座", st["2040"], "fixed", "alu")
+    add("MGN12导轨", st["MGN12导轨"], "fixed", "steel")
+    add("42步进", st["42步进"], "fixed", "steel")
+    add("带轮", st["带轮"], "fixed", "steel")
+    add("惰轮", st["惰轮"], "fixed", "steel")
+    add("驱动座", R.drive_seat(), "fixed", "resin")
+    add("驱动座盖", R.drive_lid(), "fixed", "resin")
+    add("惰轮座", R.idler_seat(), "fixed", "resin")
+    add("限位座+X", R.limit_seat(+1), "fixed", "resin")
+    add("限位座-X", R.limit_seat(-1), "fixed", "resin")
+    add("G字夹+X", hw["clamp_r"], "fixed", "steel")
+    add("G字夹-X", hw["clamp_l"], "fixed", "steel")
+    add("G字夹罩+X", PV.clamp_hood(C.CLAMP_X[1]), "fixed", "resin")
+    add("G字夹罩-X", PV.clamp_hood(C.CLAMP_X[0]), "fixed", "resin")
+    add("拖链固定段", st["拖链固定段"], "fixed", "belt")
+    add("桌面", C.box(-520, 420, R.TABLE_Y - 25, R.TABLE_Y, -420, C.PZF), "fixed", "wood")
+
+
+def to_mesh(name, shape, tol=0.08):
+    p = os.path.join(TMP, "m.stl")
+    cq.exporters.export(shape, p, tolerance=tol, angularTolerance=0.25)
+    m = trimesh.load(p)
+    os.makedirs(MESH, exist_ok=True)
+    m.export(os.path.join(MESH, name + ".stl"))
+    return m
+
+
+def meshes():
+    out = {}
+    for n, d in PARTS.items():
+        out[n] = to_mesh(n, d["shape"])
+    json.dump({n: dict(group=d["group"], mat=d["mat"]) for n, d in PARTS.items()},
+              open(os.path.join(MESH, "_parts.json"), "w"), ensure_ascii=False, indent=1)
+    return out
+
+
+# 本来就贴在一起或者套在一起的（装配接触，不算干涉）
+MATED = {
+    frozenset(p) for p in [
+        ("转轴", "轴承"), ("转轴", "轴环"), ("转轴", "摆臂"), ("转轴", "轴承座"), ("转轴", "摆角AS5600"),
+        ("轴承", "轴承座"), ("轴环", "轴承"), ("轴环", "轴承座"),
+        ("摆臂", "电机底座"), ("电机底座", "电机转子"), ("电机转子", "飞轮"), ("飞轮", "黄铜环"), ("飞轮", "飞轮螺栓"),
+        ("黄铜环", "飞轮螺栓"), ("摆臂", "走线槽盖"), ("摆臂", "电机端AS5600"), ("电机底座", "电机端AS5600"),
+        ("轴承座", "2020小车段"), ("轴承座", "摆角AS5600"), ("型材端盖+X", "2020小车段"), ("型材端盖-X", "2020小车段"),
+        ("电子舱底壳", "2020小车段"), ("电子舱底壳", "电子舱顶盖"), ("电子舱顶盖", "电子舱视窗"),
+        ("电子舱底壳", "V4主板"), ("滑块转接板", "2020小车段"), ("滑块转接板", "MGN12H滑块"),
+        ("MGN12H滑块", "MGN12导轨"), ("MGN12导轨", "2040导轨座"), ("2040导轨座", "桌面"), ("2040导轨座", "G字夹+X"),
+        ("2040导轨座", "G字夹-X"), ("G字夹+X", "G字夹罩+X"), ("G字夹-X", "G字夹罩-X"), ("G字夹+X", "桌面"), ("G字夹-X", "桌面"),
+        ("驱动座", "2040导轨座"), ("驱动座", "桌面"), ("驱动座", "驱动座盖"), ("驱动座", "42步进"), ("42步进", "带轮"),
+        ("驱动座", "带轮"), ("惰轮座", "惰轮"), ("惰轮座", "2040导轨座"), ("惰轮座", "桌面"), ("限位座+X", "2040导轨座"),
+        ("限位座-X", "2040导轨座"), ("拖链固定段", "桌面"), ("拖链固定段", "驱动座"), ("G字夹罩+X", "2040导轨座"),
+        ("G字夹罩-X", "2040导轨座"), ("G字夹罩+X", "桌面"), ("G字夹罩-X", "桌面"), ("驱动座盖", "42步进"),
+    ]
+}
+
+
+def sweep(M):
+    groups = {g: [n for n, d in PARTS.items() if d["group"] == g] for g in ("rot", "cart", "fixed")}
+    fixed = trimesh.collision.CollisionManager()
+    for n in groups["fixed"]:
+        fixed.add_object(n, M[n])
+    best = {}
+
+    def note(a, b, d, where):
+        if frozenset((a, b)) in MATED:
+            return
+        k = (a, b)
+        if k not in best or d < best[k][0]:
+            best[k] = (d, where)
+
+    xs = list(range(-155, 156, 10)) + [155]
+    for x in xs:
+        T = trimesh.transformations.translation_matrix([x, 0, 0])
+        # 小车货物 ↔ 固定件
+        for n in groups["cart"]:
+            d, other = fixed.min_distance_single(M[n], transform=T, return_name=True)
+            note(n, other, d, f"x={x}")
+        cart = trimesh.collision.CollisionManager()
+        for n in groups["cart"]:
+            cart.add_object(n, M[n], transform=T)
+        for deg in range(0, 360, 10):
+            RT = T @ trimesh.transformations.rotation_matrix(math.radians(deg), [0, 0, 1])
+            for n in groups["rot"]:
+                for mgr in (fixed, cart):
+                    d, other = mgr.min_distance_single(M[n], transform=RT, return_name=True)
+                    note(n, other, d, f"x={x}, 摆 {deg}°")
+    return best
+
+
+def report(best):
+    rows = sorted(((d, a, b, w) for (a, b), (d, w) in best.items()), key=lambda r: r[0])
+    # 每个运动件只列最近的那个
+    seen, lines = set(), []
+    for d, a, b, w in rows:
+        if a in seen:
+            continue
+        seen.add(a)
+        flag = "❌ 干涉" if d <= 0.0 else ("⚠️ < 2 mm" if d < 2.0 else "✓")
+        lines.append(f"| {a} | {b} | {d:.1f} mm | {w} | {flag} |")
+    bad = [r for r in rows if r[0] <= 0.0]
+    txt = ["# 整机干涉检查（真实几何，自动生成）", "",
+           "由 `build_full.py` 生成：V4 外观件 + 电子舱 + 导轨打印件都用真实模型（不是包络），外购件（电机、轴承、导轨、滑块、"
+           "G 字夹、V4 板元件）是按尺寸画的近似外形。小车 x = −155…+155（每 10 mm，含硬限位），每个位置摆转一整圈（每 10°）。"
+           "本来就贴在一起的配合面（轴在轴承里、零件坐在型材上……）不算。", "",
+           f"**结果：{'有 %d 处干涉' % len(bad) if bad else '没有干涉'}。**", "",
+           "| 运动件 | 最近的零件 | 最小间隙 | 出现在 | |", "|---|---|---|---|---|"] + lines
+    open(os.path.join(HERE, "整机_干涉检查.md"), "w", encoding="utf-8").write("\n".join(txt) + "\n")
+    print("\n".join(txt))
+    return bad
+
+
+def glb(M, x=40.0, deg=0.0):
+    """一个摆竖直、小车在 x 的整机 GLB（带颜色），可以直接在 Windows 3D 查看器 / 浏览器里转着看。"""
+    cols = dict(resin=[18, 18, 20, 255], brass=[200, 150, 60, 255], alu=[185, 188, 194, 255], steel=[120, 124, 130, 255],
+                pcb=[20, 90, 50, 255], glass=[90, 60, 30, 150], belt=[30, 30, 32, 255], wood=[120, 92, 66, 255])
+    sc = trimesh.Scene()
+    T = trimesh.transformations.translation_matrix([x, 0, 0])
+    RT = T @ trimesh.transformations.rotation_matrix(math.radians(deg), [0, 0, 1])
+    for n, m in M.items():
+        if n == "桌面":
+            continue
+        g = PARTS[n]["group"]
+        mm = m.copy()
+        mm.apply_transform(RT if g == "rot" else (T if g == "cart" else np.eye(4)))
+        mm.visual.face_colors = cols[PARTS[n]["mat"]]
+        mm.apply_scale(0.001)  # glTF 用米
+        sc.add_geometry(mm, node_name=n, geom_name=n)
+    sc.export(os.path.join(HERE, "整机_总装.glb"))
+
+
+if __name__ == "__main__":
+    build()
+    M = meshes()
+    print("meshed", len(M), "parts")
+    glb(M)
+    if "--no-sweep" not in sys.argv:
+        bad = report(sweep(M))
+        sys.exit(1 if bad else 0)

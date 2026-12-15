@@ -211,6 +211,9 @@ Command Controller::step(const Measurement& z) {
     else if (fabsf(z.omega) > limits.wheelTrip && mode_ != Mode::B_CART) trip("wheel too fast");
     else if (needsCart() && !z.limitOk) trip("limit switch");
     else if (needsCart() && fabsf(z.x) > limits.cartSoft) trip("cart soft limit");
+    // At 1 m/s the cart needs 33 mm to stop: trip early enough that it stops before the switch.
+    else if (needsCart() && fabsf(z.x + z.xDot * fabsf(z.xDot) / (2.0f * limits.brakeAccel)) > limits.cartStop)
+      trip("cart would overrun the end");
   }
   if (state_ == State::FAULT || state_ == State::SAFE || state_ == State::HOMING) return Command();
   if (state_ == State::READY) return Command();  // stepper holds, wheel off

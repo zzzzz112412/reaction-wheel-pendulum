@@ -76,6 +76,9 @@ struct Limits {
   float cartAccel = 15.0f;        // |u| max
   float cartSpeed = 1.0f;         // |xDot| max (also set in the stepper driver)
   float cartSoft = 0.140f;        // |x| soft limit
+  float cartStop = 0.150f;        // where a braking cart must have stopped by (switches trip at 0.155,
+                                  // the limit seats are 1 mm further out)
+  float brakeAccel = 15.0f;       // m/s^2 the stepper brakes with after a trip (= cartAccel)
   float catchAngle = 0.436f;      // 25 deg: swing-up -> balance
   float tripAngle = 0.524f;       // 30 deg: balance fault
   float armAngle = 0.140f;        // 8 deg: manual ARM from hand-held upright
