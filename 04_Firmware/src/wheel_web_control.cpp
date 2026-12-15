@@ -10,7 +10,7 @@ constexpr int MOTOR_ENABLE = 12;
 constexpr int VIN_SENSE = 13;
 
 constexpr int MOTOR_POLE_PAIRS = 7;
-constexpr float ASSUMED_SUPPLY_VOLTAGE = 12.0f;
+constexpr float ASSUMED_SUPPLY_VOLTAGE = 24.0f;  // 24 V supply (Wiring_Guide 2.1)
 constexpr float VOLTAGE_LIMIT_MIN = 0.2f;
 constexpr float VOLTAGE_LIMIT_MAX = 2.0f;
 constexpr float DEFAULT_VOLTAGE_LIMIT = 0.7f;
