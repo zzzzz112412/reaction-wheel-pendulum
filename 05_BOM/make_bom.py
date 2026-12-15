@@ -141,6 +141,10 @@ def main():
         "",
         f"**参考总价：** 必买约 ¥{totals['买']:.0f}，可选全买再加约 ¥{totals['选']:.0f}（已有的不算）。",
         "",
+        "**打印件不在这个总价里。** V4 外观件约 287 cm³（Christmas_Build_Kit 第 3 节）+ 电子舱约 69 cm³（PR #2），"
+        "加支撑大约 500–550 g 树脂。淘宝 SLA 打印服务按克计价，常见约 ¥0.5–1.5/g（黑色、哑光树脂贵一些），"
+        "**估计 ¥250–600，以店家报价为准**。KP08 转接座和备用飞轮不打能省约 90 cm³。",
+        "",
         "接线怎么接见 [01_Docs/Wiring_Guide.md](../01_Docs/Wiring_Guide.md)；打印件见 "
         "[Christmas_Build_Kit.md](../01_Docs/Christmas_Build_Kit.md) 第 3 节。",
         "",
