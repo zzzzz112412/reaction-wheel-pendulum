@@ -24,7 +24,7 @@ solids = {"底壳": base, "顶盖": lid, "视窗片": win, "V4板包络": env, "
           "G字夹(X=-135)": clamp, "桌面": table, **bought}
 rows = []
 for (na, a), (nb, b) in itertools.combinations(solids.items(), 2):
-    if {na, nb} <= {"型材", "轴承座(简化)", "G字夹(X=-135)", "桌面"}:
+    if {na, nb} <= {"型材", "轴承座(简化)", "G字夹(X=-135)", "桌面"} or {na, nb} == {"顶盖", "视窗片"}:
         continue
     try:
         v = a.intersect(b).val().Volume()

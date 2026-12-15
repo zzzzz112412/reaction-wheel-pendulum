@@ -39,7 +39,8 @@ T = 2.4                        # wall
 FLOOR0, FLOOR1 = -23.0, -20.0  # floor sits on the profile top
 SPLIT = 2.0                    # base/lid parting plane
 LID0, LID1 = 4.5, 7.5          # lid top plate
-R_OUT = 3.0
+R_OUT = 3.0                    # (kept for the small internal fillets)
+CH_OUT = 4.5                   # 45-deg facet on the outer vertical edges (echoes the octagon window)
 
 # inner cavity = main box + power bay on the -X side (front part only, clear of the USB-C)
 MAIN = (BX0 - 2.0, BX1 + 8.0, 20.0, 100.0)      # x0,x1,y0,y1 -> -97,-37,20,100 (rear wall = I/O panel)
@@ -59,7 +60,7 @@ LEG_R = (52.15, 57.15)   # rear leg = thickened cellar front wall
 
 HOLES = [(BX + dx, BY + dy) for dx in (-23, 23) for dy in (-23, 23)]
 BOSS_R = 3.5
-BOSS_E = BOSS_R - 0.8            # boss centre from the walls (bosses merge 0.8 mm into the corner walls)
+BOSS_E = BOSS_R - 0.3            # boss centre from the walls (bosses merge 0.3 mm into the walls, clear of the corner facets)
 BOSSES = [(MAIN[0] + BOSS_E, MAIN[2] + BOSS_E), (MAIN[1] - BOSS_E, MAIN[2] + BOSS_E),
           (MAIN[0] + BOSS_E, MAIN[3] - BOSS_E), (MAIN[1] - BOSS_E, MAIN[3] - BOSS_E)]
 
@@ -80,8 +81,12 @@ def outline(off, z0, z1, r, regions=None):
     for R in regions:
         b = rect(R[0] - off, R[1] + off, R[2] - off, R[3] + off, z0, z1)
         s = b if s is None else s.union(b)
-    if r > 0:
-        s = s.edges("|Z").fillet(r)
+    # faceted vertical edges; the facet shrinks with the inward offset so that walls stay 2.4 thick
+    c = max(CH_OUT - (T - off) * 0.4142, 0.3)
+    try:
+        s = s.edges("|Z").chamfer(c)
+    except Exception:
+        s = s.edges("|Z").fillet(min(c, 0.6))
     return s
 
 
@@ -102,7 +107,7 @@ def yslot(y0, y1, x, z, w, h):
 # ======================= BASE =======================
 def make_base():
     shell = outline(T, FLOOR0, SPLIT, R_OUT + 0.0)
-    cellar = rect(CELLAR[0] - T, CELLAR[1] + T, CELLAR[2] - T, CELLAR[3] + T, CELLAR_Z0, FLOOR1).edges("|Z").fillet(R_OUT)
+    cellar = rect(CELLAR[0] - T, CELLAR[1] + T, CELLAR[2] - T, CELLAR[3] + T, CELLAR_Z0, FLOOR1).edges("|Z").chamfer(CH_OUT)
     shell = shell.union(cellar)
     cavity = outline(0, FLOOR1, SPLIT + 1, R_OUT - T if R_OUT > T else 0.4)
     base = shell.cut(cavity)
@@ -199,7 +204,7 @@ def make_lid():
     lid = outline(T, SPLIT, LID1, R_OUT)
     lid = lid.cut(outline(0, SPLIT - 1, LID0, max(R_OUT - T, 0.4)))
     # outer top edge chamfer
-    lid = lid.faces(">Z").edges().chamfer(1.8)
+    lid = lid.faces(">Z").edges().chamfer(2.2)
     # alignment lip that drops 3 mm into the base (1.2 thick, 0.2 clearance)
     lip = outline(-0.2, SPLIT - 3.0, SPLIT + 0.01, 0.4).union(outline(0.01, SPLIT, LID0 + 0.01, 0.4))
     lip = lip.cut(outline(-1.4, SPLIT - 4, LID0 - 0.01, 0.4))
@@ -207,11 +212,12 @@ def make_lid():
         lip = lip.cut(cq.Workplane("XY").center(x, y).circle(BOSS_R + 0.5).extrude(10).translate((0, 0, SPLIT - 5)))
     # keep the lip off the cable gates / USB opening region (lip is above them anyway) and off the switch
     lid = lid.union(lip)
-    # screw columns from the lid plate down to the parting plane, Ø3.4 through, Ø6.5 x 2 counterbore
+    # screw columns from the lid plate down to the parting plane, Ø3.4 through, shallow seat ring for button heads
     for (x, y) in BOSSES:
         lid = lid.union(cq.Workplane("XY").center(x, y).circle(BOSS_R).extrude(LID0 - SPLIT + 0.01).translate((0, 0, SPLIT)))
         lid = lid.cut(cq.Workplane("XY").center(x, y).circle(1.7).extrude(20).translate((0, 0, SPLIT - 5)))
-        lid = lid.cut(cq.Workplane("XY").center(x, y).circle(3.25).extrude(2.0).translate((0, 0, LID1 - 2.0)))
+        # no counterbore: black M3 button heads sit proud on the top face as part of the look
+        lid = lid.cut(cq.Workplane("XY").center(x, y).circle(3.3).circle(1.7).extrude(0.4).translate((0, 0, LID1 - 0.4)))  # seat ring
     # window: aperture + rebate from the top (window glued flush with the top)
     lid = lid.cut(octagon(*WIN, WIN_CH).extrude(20).translate((0, 0, LID0 - 5)))
     reb = octagon(WIN[0] - WIN_LEDGE, WIN[1] + WIN_LEDGE, WIN[2] - WIN_LEDGE, WIN[3] + WIN_LEDGE, WIN_CH + 0.8)
