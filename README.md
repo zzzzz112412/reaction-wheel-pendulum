@@ -8,7 +8,7 @@
 | **B** | 起摆 + 平衡 | 关掉 | 经典小车倒立摆 |
 | **C** | 起摆 + 抗大扰动 | 精细平衡 | 两个一起，最稳 |
 
-装好设置一次以后**不用电脑**：用手把摆推到一边扶 1 秒就能换模式 / 启动，电子舱顶上的灯条用颜色和图案告诉你它在干什么（[使用说明](01_Docs/Operation_Guide.md)）。
+程序烧录一次就存在主板里，之后**不用电脑**：用手把摆推到一边扶 1 秒就能换模式 / 启动；或者手机连机器自己开的 Wi-Fi 热点，在网页上切模式、调参数、看实时曲线。电子舱顶上的灯条用颜色和图案告诉你它在干什么（[使用说明](01_Docs/Operation_Guide.md)）。
 
 机械部分按 MIE243 的工程设计流程自己设计（问题陈述 → Must/Should 规格 → 尺寸计算 → 加权矩阵比较概念 → 详细设计 → 验证计划）；[DengFOC 官方动量轮倒立摆](https://github.com/ToanTech/Inverted_Pendulum_DengFOC) 只作对照组。
 
@@ -24,7 +24,7 @@
 | **买**（淘宝链接、参考价、数量） | [05_BOM/BOM_V3.md](05_BOM/BOM_V3.md)（由 `make_bom.py` 生成） |
 | **装配** | 摆和轴承座：[Christmas_Build_Kit.md](01_Docs/Christmas_Build_Kit.md) 第 6 节；导轨：[Rail_Interface.md](01_Docs/Rail_Interface.md) 第 4 节；电子舱：[Electronics_Enclosure.md](01_Docs/Electronics_Enclosure.md) 第 5 节 |
 | **接线** | [Wiring_Guide.md](01_Docs/Wiring_Guide.md)（接线总图、24 V 电源链、急停链、GX12 7 芯定义、上电顺序） |
-| **怎么用** | [Operation_Guide.md](01_Docs/Operation_Guide.md)（手势、灯条、演示循环、安全） |
+| **怎么用** | [Operation_Guide.md](01_Docs/Operation_Guide.md)（手机网页、手势、灯条、演示循环、安全） |
 | **整机 3D 模型** | [02_CAD/整机/整机_总装.glb](02_CAD/整机/整机_总装.glb)（Windows 自带的 3D 查看器能直接打开）；干涉检查结果 [整机_干涉检查.md](02_CAD/整机/整机_干涉检查.md) |
 | **造型规则** | [Design_Language.md](01_Docs/Design_Language.md) |
 

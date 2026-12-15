@@ -112,8 +112,9 @@ def carriage_plate():
     for x in (ARM_X[0] + 5, ARM_X[1] - 5):
         p = p.cut(cyl_z(x, (CLAMP_Y[0] + ARM_Y[0]) / 2 - 2, CLAMP_Z[0] - 1, CLAMP_Z[1] + 1, M3_CL))
     # 拖链连接片：2 × M3（按到货拖链端头孔距改）
+    # 拖链端头孔距各家不一样（10×10 常见 8–12 mm）：开成沿 X 的 M3 过孔长槽 + 背面螺母，孔距 6–18 都能装
     for x in (ARM_X[0] + 6, ARM_X[1] - 6):
-        p = p.cut(cyl_y(x, CHAIN_Z_MOVE, TAB_Y[0] - 1, TAB_Y[0] + 8, M3_TAP))
+        p = p.cut(cq.Workplane("XZ", origin=(0, TAB_Y[0] + 8, 0)).center(x, CHAIN_Z_MOVE).slot2D(3.4 + 6.0, 3.4).extrude(9))
     # 减重 + 造型：板面两条斜槽
     for x in (-72.0, -18.0):
         p = p.cut(box((x - 3, x + 3), (PL_Y[0] - 1, PL_Y[0] + 2.0), (PL_Z[0] + 3, PL_Z[1] - 3)))
@@ -150,8 +151,9 @@ def drive_seat():
     # 后面（朝人）：DC-099 Ø8.1，旁边刻 24V
     s = s.cut(cyl_z(DRV_X[1] - 18, -66.0, DRV_Z_BOX[0] - 1, DRV_Z_BOX[0] + 3, 8.1))
     # −X 面：拖链固定端（2 × M3）+ 拖链线进线口
-    for dy in (-7.0, 3.0):
-        s = s.cut(cyl_x(TABLE_Y + 7.5 + dy + 2, CHAIN_Z_FIX, DRV_X[0] - 1, DRV_X[0] + 3, M3_TAP))
+    for dy in (-7.0, 3.0):   # 拖链定端：M3 长槽（沿 Y ±3），适配不同端头孔距
+        s = s.cut(cq.Workplane("YZ", origin=(DRV_X[0] - 1, 0, 0)).center(TABLE_Y + 7.5 + dy + 2, CHAIN_Z_FIX)
+                  .slot2D(3.4 + 6.0, 3.4, 0).extrude(5))
     s = s.cut(box((DRV_X[0] - 1, DRV_X[0] + 3), (TABLE_Y + 3, TABLE_Y + 15), (CHAIN_Z_FIX + 4, CHAIN_Z_FIX + 12)))
     # +X 面：限位线 / 备用孔 Ø6
     s = s.cut(cyl_x(-70.0, -131.0, DRV_X[1] - 3, DRV_X[1] + 1, 6.0))
@@ -199,15 +201,25 @@ def idler_seat():
 def limit_seat(sign: int):
     """KW10 微动开关座。sign = +1 在 +X 端，−1 在 −X 端。开关杆朝小车。"""
     x_trip = (ARM_X[1] if sign > 0 else ARM_X[0]) + sign * HARD   # 后伸臂端面在硬限位时的位置
-    x_body = (x_trip + sign * 1.0, x_trip + sign * 21.0)
+    # v2（12-15）：立墙端面退到 trip + 3.5，贴一颗 Ø6 × 2.5 自粘硅胶防撞粒（表面在 trip + 1.0）——
+    # 急停时小车是松开的，冲过来先撞胶粒，不再直接撞开关本体（v1 开关本体端面就在 trip + 1，是实际的硬挡块）。
+    # 开关孔改成 ±2.5 mm 长槽：按到货开关的滚轮位置调，使“胶粒刚碰到时开关正好响”。
+    x_face = x_trip + sign * 3.5
+    x_body = (x_face, x_face + sign * 20.0)
     xb = (min(x_body), max(x_body))
     # 底板只到 Z −57：MGN12H 滑块底面离 2040 顶面只有 3 mm（Y −59），滑块宽到 Z −55.5，底板不能伸进去
     # （v1 伸到 Z −54，和滑块底面 0 间隙，整机扫描查出来的）。M5 孔对准槽中心（v1 偏了 2.5，螺钉进不了槽口）。
-    s = box(xb, (BASE_Y[1], BASE_Y[1] + 3.0), (SLOT_ACC_Z - 8, -57.0))
-    s = s.union(box(xb, (BASE_Y[1], -46.0), (SLOT_ACC_Z - 8, SLOT_ACC_Z - 4)))
+    s = box(xb, (BASE_Y[1], BASE_Y[1] + 3.0), (SLOT_ACC_Z - 10, -57.0))
+    s = s.union(box(xb, (BASE_Y[1], -46.0), (SLOT_ACC_Z - 10, SLOT_ACC_Z - 4)))   # 立墙 6 厚（Z −72…−66）
     s = s.cut(cyl_y((xb[0] + xb[1]) / 2, SLOT_ACC_Z, BASE_Y[1] - 1, BASE_Y[1] + 4, M5_CL))
+    # 防撞粒定位浅坑 Ø6.4 × 0.6（胶粒中心 Y −49 对着后伸臂端面中间）
+    s = s.cut(cq.Workplane("YZ", origin=(x_face - sign * 0.01 - (0.6 if sign < 0 else 0), 0, 0)).center(-49.0, SLOT_ACC_Z - 7)
+              .circle(3.2).extrude(0.61))
+    # KW10 2 × M2 长槽（KW10 标准孔距 9.5，孔 Ø2.2）：开关本体靠墙面一端和墙面平齐时在槽中间
+    hc = x_face + sign * 10.0
     for dx in (-4.75, 4.75):
-        s = s.cut(cyl_z((xb[0] + xb[1]) / 2 + dx, -52.0, SLOT_ACC_Z - 9, SLOT_ACC_Z - 3, 2.2))  # KW10 2 × M2
+        slot = (cq.Workplane("XY").slot2D(5.0 + 2.2, 2.2).extrude(8).translate((hc + dx, -52.0, SLOT_ACC_Z - 11)))
+        s = s.cut(slot)
     return chamfer_all(s, 0.5)
 
 

@@ -138,7 +138,9 @@ def make_base():
 
     # ---- openings ----
     # USB-C on the -X wall (plug overmold ~12 x 6.5)
-    base = base.cut(xslot(MAIN[0] - T - 1, MAIN[0] + 1, USB_Y, USB_Z, 13.0, 7.5))
+    # opening widened 13 x 7.5 -> 17 x 8.5 (12-15): USB position is read off the vendor drawing (G, M15),
+    # parts are bought in China and assembled in Canada, so leave +/-2 mm instead of waiting for a measurement
+    base = base.cut(xslot(MAIN[0] - T - 1, MAIN[0] + 1, USB_Y, USB_Z, 17.0, 8.5))
     # rear I/O panel: 16 mm button (Ø16.2) and GX12 socket (Ø12.2), with 0.6 mm decor rings
     base = base.cut(ycyl(BTN_XZ[0], MAIN[3] - 1, MAIN[3] + T + 1, BTN_XZ[1], 8.1))
     base = base.cut(ycyl(GX12_XZ[0], MAIN[3] - 1, MAIN[3] + T + 1, GX12_XZ[1], 6.1))
