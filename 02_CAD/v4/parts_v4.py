@@ -71,33 +71,28 @@ def arm_v4():
 
 
 def arm_cover():
-    """走线槽盖（第二种颜色）：16 宽、盖在臂身外端面上（z 8 … 9.2），两条 0.8 厚的导轨卡进 9 宽的槽里，
-    导轨和槽壁单边 0.05 过盈。中间一排三角窗，能看到里面的编织网管。两端 R8 圆头。"""
-    # 槽是 y 16 … 96。盖只盖 y 24 … 90：靠毂一端留 8 mm、靠电机一端留 6 mm 敞口给线进出
+    """走线槽盖：扣在臂身外端面上的“屋脊”（z 8 … 10.4），两侧 45° 斜面、顶上 5 mm 平台，
+    两条 0.8 厚的导轨卡进 9 宽的槽里（单边 0.05 过盈）。屋脊上一排三角窗，能看到里面的编织网管。
+    槽是 y 16 … 96，盖只盖 y 24 … 90：靠毂一端留 8 mm、靠电机一端留 6 mm 敞口给线进出。"""
     y0, y1 = 24.0, 90.0
-    t = 1.2
-    c = (cq.Workplane("XY", origin=(0, 0, 8)).center(0, (y0 + y1) / 2)
-         .slot2D(y1 - y0 + 0.0, 16, angle=90).extrude(t))
-    # 圆头 slot2D 的长度含两端半圆；把盖限制在臂身宽度内
+    sec = [(-8, 8), (8, 8), (8, 8.6), (2.5, 10.4), (-2.5, 10.4), (-8, 8.6)]
+    # XZ 工作面：局部 x = X，局部 y = Z，法向 −Y → 从 y1 往 −Y 拉
+    roof = cq.Workplane("XZ", origin=(0, y1, 0)).polyline(sec).close().extrude(y1 - y0)
+    outline = (cq.Workplane("XY", origin=(0, 0, 7.9)).center(0, (y0 + y1) / 2)
+               .slot2D(y1 - y0, 16, angle=90).extrude(3))
+    c = roof.intersect(outline)
     rail_x = 4.5 + 0.05
-    for s in (-1, 1):
-        x_out = s * rail_x
-        x_in = s * (rail_x - 0.8)
-        xs = sorted([x_out, x_in])
+    for sgn in (-1, 1):
+        xs = sorted([sgn * rail_x, sgn * (rail_x - 0.8)])
         c = c.union(box(xs[0], xs[1], y0 + 3, y1 - 3, 6.0, 8.0))
-    try:
-        c = c.faces(">Z").edges().chamfer(0.6)
-    except Exception as e:
-        print("cover chamfer skipped", e)
-    # 三角窗（贯通），只在两条导轨之间：尖朝左右交替，沿臂排成一列（和 Templates 里 reviewed_clean 的样式一样）
-    side, gap = 5.0, 1.1
+    # 三角窗（贯通），尖朝左右交替
+    side, gap = 4.6, 1.1
     step = side / 2 + gap / math.sin(math.radians(60))
+    h = side * math.sqrt(3) / 2
     y = y0 + 7.0
     k = 0
     while y < y1 - 6.5:
-        tri = tri_prism(0, 0, side, 0.5, k % 2 == 0, 7.5, 10).rotate((0, 0, 0), (0, 0, 1), 90)
-        # 交替时三角形的形心左右错开 h/6，让斜边平行
-        h = side * math.sqrt(3) / 2
+        tri = tri_prism(0, 0, side, 0.45, k % 2 == 0, 7.0, 11).rotate((0, 0, 0), (0, 0, 1), 90)
         dx = (h / 6) if k % 2 == 0 else -(h / 6)
         c = c.cut(tri.translate((dx, y, 0)))
         y += step
@@ -108,14 +103,18 @@ def arm_cover():
 # ---------------------------------------------------------------- 轴承座
 def seat_style(s):
     # 1) 统一倒角：前端面（Z = −1，朝摆臂）外轮廓、后板四周、底座翼板竖边
-    for sel, desc in [(cq.selectors.BoxSelector((-16, -24, -1.2), (16, 16, -0.8)), "front face"),
-                      (cq.selectors.BoxSelector((-21, -24, -58.7), (21, 21, -58.3)), "rear plate back"),
-                      (cq.selectors.BoxSelector((25.5, -17.5, -53), (26.5, -16.5, -31)), "flange top +x"),
-                      (cq.selectors.BoxSelector((-26.5, -17.5, -53), (-25.5, -16.5, -31)), "flange top -x")]:
-        try:
-            s = s.edges(sel).chamfer(CH)
-        except Exception as e:
-            print("seat chamfer skipped", desc, e)
+    for sel, desc, c in [(cq.selectors.BoxSelector((-16, -24, -1.2), (16, 16, -0.8)), "front face", 2.0),
+                      (cq.selectors.BoxSelector((-21, -24, -58.7), (21, 21, -58.3)), "rear plate back", 1.5),
+                      (cq.selectors.BoxSelector((25.5, -17.5, -53), (26.5, -16.5, -31)), "flange top +x", 3.0),
+                      (cq.selectors.BoxSelector((-26.5, -17.5, -53), (-25.5, -16.5, -31)), "flange top -x", 3.0)]:
+        for cc in (c, 1.2, CH):      # 大倒角做不出来就退一档
+            try:
+                s = s.edges(sel).chamfer(cc)
+                break
+            except Exception:
+                continue
+        else:
+            print("seat chamfer skipped", desc)
     return s
 
 
@@ -200,7 +199,7 @@ def end_cap(sign=+1):
 CLAMP = dict(W=24.0, T=12.0, Z_FRONT=-17.0, Y_TOP=-1.0, BAR_H=12.0, Z_BAR_BACK=-50.0, Y_BOTTOM=-90.0)
 
 
-def clamp_hood(xc=130.0, p=CLAMP, clr=1.0, t=1.8):
+def clamp_hood(xc=130.0, p=CLAMP, clr=0.8, t=1.6):
     """罩住 G 字夹的上横梁和桌沿外的竖梁（按 v3 的 G字夹包络：宽 24、竖梁厚 12）。
     从上面套下去，靠在上横梁顶面；底部和背面敞开，不碰丝杆和桌子。
     先量你买到的夹子，再改 CLAMP 里的 W / T 重新导出（见 README）。"""
@@ -212,9 +211,13 @@ def clamp_hood(xc=130.0, p=CLAMP, clr=1.0, t=1.8):
     front_outer = box(x0, x1, p["Y_BOTTOM"], p["Y_TOP"] + clr + t, zf - T - clr, zf + clr + t)
     outer = top_outer.union(front_outer)
     try:
-        outer = outer.edges("|Z or |Y").fillet(2.5)
+        outer = outer.edges("|Y").chamfer(2.5)
     except Exception as e:
-        print("hood fillet skipped", e)
+        print("hood vertical chamfer skipped", e)
+    try:   # 正面顶上那条横棱切一个大斜面
+        outer = outer.edges("|X").edges(cq.selectors.BoxSelector((x0 - 1, p["Y_TOP"], zf), (x1 + 1, p["Y_TOP"] + clr + t + 1, zf + clr + t + 1))).chamfer(5.0)
+    except Exception as e:
+        print("hood front bevel skipped", e)
     inner_top = box(-W / 2 - clr, W / 2 + clr, p["Y_TOP"] - p["BAR_H"] - clr - 10, p["Y_TOP"] + clr, p["Z_BAR_BACK"] - clr - t - 1, zf + clr)
     inner_front = box(-W / 2 - clr, W / 2 + clr, p["Y_BOTTOM"] - 1, p["Y_TOP"] + clr, zf - T - clr - 1, zf + clr)
     h = outer.cut(inner_top).cut(inner_front)

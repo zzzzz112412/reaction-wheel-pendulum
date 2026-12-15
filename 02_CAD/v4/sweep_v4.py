@@ -3,9 +3,9 @@
 import os, math, numpy as np, trimesh
 HERE = os.path.dirname(os.path.abspath(__file__))
 D = os.path.join(HERE, "_assembly")
-ROT = ["fw_body", "fw_accent", "fw_ring", "fw_bolts", "arm", "arm_cover", "motor_base", "motor_bell", "as5600_motor"]
+ROT = ["fw_body", "fw_ring", "fw_bolts", "arm", "arm_cover", "motor_base", "motor_bell", "as5600_motor"]
 STAT = ["seat", "hood_r", "hood_l", "cap_r", "cap_l", "tray", "v4_board", "v4_parts", "profile", "table", "as5600_pivot"]
-NAMES = {"fw_body": "飞轮", "fw_accent": "刻度环", "fw_ring": "金属环", "fw_bolts": "M4 螺栓头", "arm": "摆臂", "arm_cover": "走线槽盖",
+NAMES = {"fw_body": "飞轮", "fw_ring": "金属环", "fw_bolts": "M4 螺栓头", "arm": "摆臂", "arm_cover": "走线槽盖",
          "motor_base": "电机底座", "motor_bell": "电机转子", "as5600_motor": "电机端 AS5600", "seat": "轴承座", "hood_r": "G 夹罩（右）",
          "hood_l": "G 夹罩（左）", "cap_r": "端盖（右）", "cap_l": "端盖（左）", "tray": "V4 托板", "v4_board": "V4 主板",
          "v4_parts": "V4 元件", "profile": "2020 型材", "table": "桌面", "as5600_pivot": "摆角 AS5600"}

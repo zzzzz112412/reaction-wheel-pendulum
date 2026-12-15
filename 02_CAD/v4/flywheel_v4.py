@@ -1,4 +1,4 @@
-"""飞轮_v4：镂空辐条 + 金属配重环 + 双色刻度环。
+"""飞轮_v4：后掠镂空辐条 + 金属配重环 + 刻在端面上的刻度。
 局部坐标：Z = 电机轴，z = 0 是贴转子顶面的面，z = +4 是朝外（观众一侧）的外端面；
 总装里平移到 (0, 120, 34)（转子顶面 Z = 34，见 j_asm.cs）。
 和飞轮_v2 的接口完全相同：3 × M2（r = 6.2，Ø4.2 × 2 沉孔），中心 Ø3 通孔 + 电机侧 Ø8 × 2 让位，
@@ -13,39 +13,23 @@ P = dict(
     F=4.0,             # 外端面 z
     RIM_RI=51.0,       # 轮缘内半径（v2 是 50）
     RIM_Z0=-4.0,       # 轮缘背面 z（v2 是 −8，轮缘缩短 4 mm，把质量让给金属环）
-    BEZ_RI=42.0,       # 刻度环座内半径
-    BEZ_Z0=1.0,        # 刻度环座背面 z
+    BEZ_RI=42.0,       # 刻度带内半径
+    BEZ_Z0=1.0,        # 刻度带背面 z
     HUB_R=10.0,
     N_SPOKE=6,
     SPOKE_W_HUB=6.0, SPOKE_W_RIM=4.0,
     WIN_R0=13.0, WIN_FIL=2.5,
+    SWEEP=22.0,        # 辐条后掠角（外端相对内端转过的角度）
+    BEVEL=1.4,         # 窗口外端面 45° 斜边的深度（辐条看起来是带棱线的）
     RING_T=1.0,        # 金属环厚度（1.0 黄铜 / 1.0 304 不锈钢）
     RING_RI=50.0, RING_RO=58.5,
     BOLT_R=55.0, BOLT_D_TAP=3.3, BOLT_D_CLR=4.4,
-    ACC_T=1.0,         # 刻度环厚度
-    ACC_RI=42.6, ACC_RO=49.6,
-    TAB_R0=47.0, TAB_W=5.0, TAB_D=7.0,
     CLR=0.15,          # 嵌件和槽的单边间隙
 )
 
 
 def _ring(ri, ro, z0, z1):
     return rev_z([(ri, z0), (ro, z0), (ro, z1), (ri, z1)])
-
-
-def _tabs(p, grow=0.0, z0=0.0, z1=1.0):
-    """6 个压片：从 TAB_R0 伸到螺栓位置，末端是 Ø TAB_D 圆盘。"""
-    out = None
-    for k in range(6):
-        a = math.radians(60 * k)
-        w = p["TAB_W"] / 2 + grow
-        r0, r1 = p["TAB_R0"] - grow, p["BOLT_R"]
-        pts = [(r0, -w), (r1, -w), (r1, w), (r0, w)]
-        neck = cq.Workplane("XY", origin=(0, 0, z0)).polyline(pts).close().extrude(z1 - z0)
-        disk = cq.Workplane("XY", origin=(0, 0, z0)).center(p["BOLT_R"], 0).circle(p["TAB_D"] / 2 + grow).extrude(z1 - z0)
-        t = neck.union(disk).rotate((0, 0, 0), (0, 0, 1), 60 * k)
-        out = t if out is None else out.union(t)
-    return out
 
 
 def window(p, k):
@@ -60,18 +44,19 @@ def window(p, k):
         t = (r - p["HUB_R"]) / (p["BEZ_RI"] - p["HUB_R"])
         return p["SPOKE_W_HUB"] + (p["SPOKE_W_RIM"] - p["SPOKE_W_HUB"]) * t
     N = 24
+    sw = lambda r: p["SWEEP"] * ((r - r0) / (r1 - r0)) ** 1.3   # 辐条后掠（度）
     side0 = [(r, math.degrees(math.asin(w(r) / 2 / r))) for r in [r0 + (r1 - r0) * i / N for i in range(N + 1)]]
     # 边 1：沿辐条 a0 的左侧，从内到外
     for r, da in side0:
-        pts.append((r * math.cos(math.radians(a0 + da)), r * math.sin(math.radians(a0 + da))))
+        pts.append((r * math.cos(math.radians(a0 + da + sw(r))), r * math.sin(math.radians(a0 + da + sw(r)))))
     # 外弧
     da1 = side0[-1][1]
     for i in range(1, N):
-        a = a0 + da1 + (a1 - a0 - 2 * da1) * i / N
+        a = a0 + da1 + sw(r1) + (a1 - a0 - 2 * da1) * i / N
         pts.append((r1 * math.cos(math.radians(a)), r1 * math.sin(math.radians(a))))
     # 边 2：沿辐条 a1 的右侧，从外到内
     for r, da in reversed(side0):
-        pts.append((r * math.cos(math.radians(a1 - da)), r * math.sin(math.radians(a1 - da))))
+        pts.append((r * math.cos(math.radians(a1 - da + sw(r))), r * math.sin(math.radians(a1 - da + sw(r)))))
     # 内弧
     da0 = side0[0][1]
     for i in range(1, N):
@@ -90,10 +75,24 @@ def body(p=P):
     for k in range(p["N_SPOKE"]):
         win = window(p, k).extrude(F + 2).translate((0, 0, -1))
         b = b.cut(win)
-    # 金属环 + 刻度环 的共用沉槽（外端面，深 RING_T）
-    b = b.cut(_ring(p["ACC_RI"] - p["CLR"], p["RING_RO"] + p["CLR"], F - p["RING_T"], F + 1))
-    # 压片槽（在金属环下面再深 ACC_T）
-    b = b.cut(_tabs(p, grow=p["CLR"], z0=F - p["RING_T"] - p["ACC_T"], z1=F))
+        # 外端面 45° 斜边：同一个窗口轮廓往外放大 BEVEL，做成斜坡切掉
+        bv = p["BEVEL"]
+        try:
+            ch = (window(p, k).extrude(bv + 0.01, taper=-45).translate((0, 0, F - bv)))
+            b = b.cut(ch)
+        except Exception as e:
+            print("window bevel skipped", e)
+    # 金属环沉槽（外端面，深 RING_T）
+    b = b.cut(_ring(p["RING_RI"] - p["CLR"], p["RING_RO"] + p["CLR"], F - p["RING_T"], F + 1))
+    # 刻度：直接刻在金属环内侧的外端面上（深 0.6）。每 5° 一格，每 15° 长格，每 60°（辐条/螺栓）一个三角
+    for k in range(72):
+        ang = 5 * k
+        if ang % 60 == 0:
+            t = tri_prism(0, 0, 3.2, 0.25, False, F - 0.6, F + 1).rotate((0, 0, 0), (0, 0, 1), -90).translate((46.9, 0, 0))
+        else:
+            r0 = 45.4 if ang % 15 == 0 else 46.8
+            t = box(r0, 48.8, -0.35, 0.35, F - 0.6, F + 1)
+        b = b.cut(t.rotate((0, 0, 0), (0, 0, 1), ang))
     # 轮毂：3 × M2 + 沉孔、中心孔、电机侧让位
     for k in range(3):
         a = math.radians(120 * k)
@@ -106,49 +105,18 @@ def body(p=P):
     for k in range(6):
         a = math.radians(60 * k)
         b = b.cut(circ_xy(p["BOLT_R"] * math.cos(a), p["BOLT_R"] * math.sin(a), p["BOLT_D_TAP"] / 2, p["RIM_Z0"] - 1, F + 1))
-    # 外缘：外端面外棱 C0.8，背面内外棱 C0.8
-    try:
-        b = b.faces(">Z").edges(cq.selectors.RadiusNthSelector(-1) if False else "%CIRCLE").edges(
-            cq.selectors.BoxSelector((-61, -61, F - 0.1), (61, 61, F + 0.1))).edges(
-            cq.selectors.RadiusNthSelector(0, directionMax=True)).chamfer(CH)
-    except Exception as e:
-        print("outer chamfer skipped:", e)
-    try:
-        b = b.faces("<Z").edges().chamfer(CH)
-    except Exception as e:
-        print("back chamfer skipped:", e)
+    # 外缘倒角（用旋转切，比选边稳）：外端面外棱 C1.0，背面外棱、内棱 C0.8
+    R, Z0, ri = p["R_OUT"], p["RIM_Z0"], p["RIM_RI"]
+    b = b.cut(rev_z([(R - 1.0, F + 0.01), (R + 0.01, F + 0.01), (R + 0.01, F - 1.0)]))
+    b = b.cut(rev_z([(R - CH, Z0 - 0.01), (R + 0.01, Z0 - 0.01), (R + 0.01, Z0 + CH)]))
+    b = b.cut(rev_z([(ri - 0.01, Z0 - 0.01), (ri + CH, Z0 - 0.01), (ri - 0.01, Z0 + CH)]))
     # 外圆周一道装饰细槽（0.8 宽 × 0.5 深），z = −2.5
     b = b.cut(_ring(p["R_OUT"] - 0.5, p["R_OUT"] + 1, -2.9, -2.1))
+    b = b.cut(_ring(p["R_OUT"] - 0.5, p["R_OUT"] + 1, -0.4, 0.4))
     # 轮毂外端面的方向标记：一个小三角（深 0.6），在 60° 那根辐条上、尖朝外，对准 60° 的螺栓
     mark = tri_prism(0, 0, 3.0, 0.3, True, F - 0.6, F + 1).rotate((0, 0, 0), (0, 0, 1), -90).translate((8.3, 0, 0))
     b = b.cut(mark.rotate((0, 0, 0), (0, 0, 1), 60))
     return b
-
-
-def accent(p=P):
-    """刻度环（第二种颜色）：72 道刻线贯通，主刻度（每 60°，对准辐条/螺栓）是向内的三角。
-    背面带 6 个压片，被金属环和 M4 螺栓压住，不用胶。"""
-    F = p["F"]
-    z1 = F
-    z0 = F - p["ACC_T"]
-    a = _ring(p["ACC_RI"], p["ACC_RO"], z0, z1)
-    a = a.union(_tabs(p, grow=0.0, z0=z0 - p["ACC_T"], z1=z0))
-    # 压片上的螺栓孔
-    for k in range(6):
-        ang = math.radians(60 * k)
-        a = a.cut(circ_xy(p["BOLT_R"] * math.cos(ang), p["BOLT_R"] * math.sin(ang), p["BOLT_D_CLR"] / 2, z0 - 2, z1 + 1))
-    # 刻线
-    for k in range(72):
-        ang = 5 * k
-        if ang % 60 == 0:
-            t = tri_prism(0, 0, 3.2, 0.25, True, z0 - 0.1, z1 + 0.1).rotate((0, 0, 0), (0, 0, 1), 90).translate((46.4, 0, 0))
-            # 三角尖朝内
-            t = tri_prism(0, 0, 3.2, 0.25, False, z0 - 0.1, z1 + 0.1).rotate((0, 0, 0), (0, 0, 1), -90).translate((46.6, 0, 0))
-        else:
-            r0 = 45.6 if ang % 15 == 0 else 46.8
-            t = box(r0, 48.6, -0.35, 0.35, z0 - 0.1, z1 + 0.1)
-        a = a.cut(t.rotate((0, 0, 0), (0, 0, 1), ang))
-    return a
 
 
 def metal_ring(p=P):
@@ -167,7 +135,7 @@ def metal_ring_2d(p=P):
 
 
 if __name__ == "__main__":
-    b, a, m = body(), accent(), metal_ring()
-    for n, s, rho in [("body", b, 1.2), ("accent", a, 1.2), ("metal(brass)", m, 8.5)]:
+    b, m = body(), metal_ring()
+    for n, s, rho in [("body", b, 1.2), ("metal(brass)", m, 8.5)]:
         v = s.val().Volume() / 1000
         print(n, "vol cm3", round(v, 2), "mass g", round(v * rho, 1), "bbox", s.val().BoundingBox().zmin, s.val().BoundingBox().zmax)

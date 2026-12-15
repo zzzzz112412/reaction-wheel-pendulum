@@ -77,9 +77,8 @@ def _rings(zs, ri, ro, w):
 def main(quick=False):
     vols = {}
     fw_place = lambda s: s.translate((0, L_ARM, Z_ROTOR_TOP))
-    fb, fa, fm = FW.body(), FW.accent(), FW.metal_ring()
+    fb, fm = FW.body(), FW.metal_ring()
     vols["飞轮_v4"] = export(fb, "飞轮_v4")
-    vols["飞轮_v4_刻度环"] = export(fa, "飞轮_v4_刻度环")
     export(fm, "飞轮_v4_金属环_参考", step=True)
     cq.exporters.export(FW.metal_ring_2d(), out("DXF", "飞轮_v4_金属环_激光切割.dxf"))
     arm, cover = PV.arm_v4(), PV.arm_cover()
@@ -100,7 +99,7 @@ def main(quick=False):
 
     # ---- 总装网格（装配坐标）
     A = {
-        "fw_body": fw_place(fb), "fw_accent": fw_place(fa), "fw_ring": fw_place(fm),
+        "fw_body": fw_place(fb), "fw_ring": fw_place(fm),
         "arm": arm, "arm_cover": cover, "seat": seats[16.05], "cap_r": cap_r, "cap_l": cap_l,
         "hood_r": hood, "hood_l": hood.mirror("YZ"), "tray": tray,
     }
