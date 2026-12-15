@@ -13,18 +13,18 @@ Y = E.MAIN[3]
 bought = {
     # 16 mm button: body Ø16 x 31.5 behind the panel + nut Ø22 x 3 + solder tags Ø18 x 6 (G)
     "按钮本体": ycylinder(E.BTN_XZ[0], Y - 31.5, Y, E.BTN_XZ[1], 8.0).union(ycylinder(E.BTN_XZ[0], Y - 3, Y, E.BTN_XZ[1], 11.0)),
-    # DC-099: body Ø11 x 20 behind the panel incl. tags (G)
-    "DC座本体": ycylinder(E.DC_XZ[0], Y - 20, Y, E.DC_XZ[1], 5.5),
-    # 5x20 inline fuse holder Ø10.5 x 48 in the cradle
-    "保险丝座": cq.Workplane("YZ").center(*E.FUSE_YZ).circle(5.25).extrude(48).translate((E.BX - 26.5, 0, 0)),
+    # GX12 6-pin socket: keep-out Ø16 x 25 behind the panel (from the rail-interface thread)
+    "GX12插座": ycylinder(E.GX12_XZ[0], Y - 25, Y, E.GX12_XZ[1], 8.0),
     # 5-LED strip under the lid (12 x 34.7 x 2.6 incl. LEDs), sits in the 1.2 mm channel
     "LED灯条": E.rect(E.LED_X[0] - E.LED_PITCH / 2, E.LED_X[-1] + E.LED_PITCH / 2, E.LED_Y - 6, E.LED_Y + 6, E.LID0 - 1.4, E.LID0 + 1.2 - 0.01),
 }
-solids = {"底壳": base, "顶盖": lid, "视窗片": win, "V4板包络": env, "型材": prof, "轴承座(简化)": seat,
+# cart version: timing belt Z(global) -56..-68 -> Y here 56..68, global Y -60..-50; carriage adapter plate under the profile (assumed 60 x 60 x 6, top = profile bottom Z=-43)
+cart_plate = E.rect(-100, -40, 12, 72, -49, -43).union(E.rect(-135, 45, 56, 68, -60, -50))
+solids = {"滑块转接板(假设60x60)": cart_plate, "底壳": base, "顶盖": lid, "视窗片": win, "V4板包络": env, "型材": prof, "轴承座(简化)": seat,
           "G字夹(X=-135)": clamp, "桌面": table, **bought}
 rows = []
 for (na, a), (nb, b) in itertools.combinations(solids.items(), 2):
-    if {na, nb} <= {"型材", "轴承座(简化)", "G字夹(X=-135)", "桌面"} or {na, nb} == {"顶盖", "视窗片"}:
+    if {na, nb} <= {"型材", "轴承座(简化)", "G字夹(X=-135)", "桌面", "滑块转接板(假设60x60)"} or {na, nb} == {"顶盖", "视窗片"}:
         continue
     try:
         v = a.intersect(b).val().Volume()

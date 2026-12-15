@@ -46,13 +46,9 @@ CH_OUT = 4.5                   # 45-deg facet on the outer vertical edges (echoe
 MAIN = (BX0 - 2.0, BX1 + 8.0, 20.0, 100.0)      # x0,x1,y0,y1 -> -97,-37,20,100 (rear wall = I/O panel)
 BAY = (MAIN[0] - 10.0, MAIN[0], MAIN[2], 60.0)  # -107,-97,20,60: wire bay in front of the power terminal
 CELLAR = (BAY[0], MAIN[1], 54.55, MAIN[3])      # under-floor "cellar" behind the profile, over the table
-CELLAR_Z0 = -42.5                               # rests on the table top (Z=-43) with 0.5 mm gap
-BTN_XZ = (BX + 6.0, -29.0)     # 16 mm latching metal button with ring LED, on the rear panel (between the standoff columns)
-DC_XZ = (BX - 13.0, -30.0)     # DC-099 panel jack (Ø8 hole) on the rear panel
-
-FUSE_YZ = (63.0, -26.0)        # fuse holder axis (Y, Z)
-FUSE_SADDLES = (BX - 24.0, BX + 4.0)   # holder spans X -96.5..-48.5
-FUSE_SADDLE_HALF = 5.4
+CELLAR_Z0 = -41.5                               # 1.5 mm above the profile bottom plane (Z=-43): free for the cart's carriage plate, touches nothing
+BTN_XZ = (BX + 10.0, -28.0)     # 16 mm latching metal button with ring LED, on the rear panel (between the standoff columns)
+GX12_XZ = (BX - 11.0, -30.0)   # GX12 6-pin aviation socket (Ø12.2 hole) on the rear panel: 24 V + cart signals from the drag chain
 
 PROFILE_Y = (32.0, 52.0)
 LEG_F = (26.85, 31.85)
@@ -143,10 +139,10 @@ def make_base():
     # ---- openings ----
     # USB-C on the -X wall (plug overmold ~12 x 6.5)
     base = base.cut(xslot(MAIN[0] - T - 1, MAIN[0] + 1, USB_Y, USB_Z, 13.0, 7.5))
-    # rear I/O panel: 16 mm button (Ø16.2) and DC-099 jack (Ø8.1), with 0.6 mm decor rings
+    # rear I/O panel: 16 mm button (Ø16.2) and GX12 socket (Ø12.2), with 0.6 mm decor rings
     base = base.cut(ycyl(BTN_XZ[0], MAIN[3] - 1, MAIN[3] + T + 1, BTN_XZ[1], 8.1))
-    base = base.cut(ycyl(DC_XZ[0], MAIN[3] - 1, MAIN[3] + T + 1, DC_XZ[1], 4.05))
-    for (x, z, r) in ((BTN_XZ[0], BTN_XZ[1], 11.0), (DC_XZ[0], DC_XZ[1], 7.0)):
+    base = base.cut(ycyl(GX12_XZ[0], MAIN[3] - 1, MAIN[3] + T + 1, GX12_XZ[1], 6.1))
+    for (x, z, r) in ((BTN_XZ[0], BTN_XZ[1], 11.0), (GX12_XZ[0], GX12_XZ[1], 9.5)):
         ring = cq.Workplane("XZ").center(x, z).circle(r + 0.8).circle(r).extrude(-0.6).translate((0, MAIN[3] + T - 0.6, 0))
         base = base.cut(ring)
     # front cable gate: motor phases + motor-encoder harness, centred on ENC0..M0
@@ -162,7 +158,7 @@ def make_base():
     # engraved labels on the rear panel (0.5 deep, read from behind)
     yo = MAIN[3] + T
     pl = cq.Plane(origin=(0, yo - 0.5, 0), xDir=(-1, 0, 0), normal=(0, 1, 0))
-    for (txt, x, z, h) in (("PWR", BTN_XZ[0], -15.2, 3.2), ("12V", DC_XZ[0], -15.2, 3.2)):
+    for (txt, x, z, h) in (("PWR", BTN_XZ[0], -15.2, 3.2), ("24V", GX12_XZ[0], -15.2, 3.2)):
         t = cq.Workplane(pl).center(-x, z).text(txt, h, 1.0, font="DejaVu Sans", kind="bold")
         base = base.cut(t)
     # accent groove running round the upper shell (1.0 wide x 0.5 deep) at Z = -9
@@ -179,12 +175,6 @@ def make_base():
         return b
     base = base.union(tie_bridge((gx[0] + gx[1]) / 2, MAIN[2] + 3.5, along_x=False))
     base = base.union(tie_bridge(MAIN[1] - 4.0, MAIN[2] + 16.0, along_x=True))
-    # fuse-holder cradle (5x20 inline holder, ~Ø10.5 x 48, lies along X above the rear-leg bolt heads)
-    for x in FUSE_SADDLES:
-        c = rect(x - 2, x + 2, FUSE_YZ[0] - FUSE_SADDLE_HALF, FUSE_YZ[0] + FUSE_SADDLE_HALF, CELLAR_Z0 + 2.4 - 0.01, FUSE_YZ[1])
-        c = c.cut(cq.Workplane("YZ").center(*FUSE_YZ).circle(5.4).extrude(6).translate((x - 3, 0, 0)))
-        c = c.cut(rect(x - 3, x + 3, FUSE_YZ[0] - 1.6, FUSE_YZ[0] + 1.6, FUSE_YZ[1] - 7.6, FUSE_YZ[1] - 6.1))  # zip-tie tunnel
-        base = base.union(c)
     return base
 
 
