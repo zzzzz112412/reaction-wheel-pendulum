@@ -17,6 +17,7 @@
 #include <Wire.h>
 
 #include "MomentumCore.h"
+#include "momentum_web.h"
 
 namespace pins {
 constexpr int kWheelPwmA = 32, kWheelPwmB = 33, kWheelPwmC = 25, kWheelEnable = 12;
@@ -74,7 +75,27 @@ struct Settings {
   bool demoLoop = false;    // restart by itself after a fall
   float focZero = NOT_SET;  // stored wheel alignment: skips the INIT wiggle at power-up
   int8_t focDir = 0;        // 0 = unknown
+  bool wifi = true;         // phone hotspot (momentum_web.cpp)
 } cfg;
+
+// Tunable from the phone / serial: SET name value, SAVEGAINS, RESETGAINS.
+struct Tunable {
+  const char* name;
+  float* v;
+  float scale;  // shown value = *v * scale (deg for angles)
+};
+Tunable tunables[] = {
+    {"kA0", &ctl.gains.kA[0], 1}, {"kA1", &ctl.gains.kA[1], 1}, {"kA2", &ctl.gains.kA[2], 1},
+    {"swingAccel", &ctl.gains.swingAccel, 1}, {"swingVolt", &ctl.gains.swingVolt, 1},
+    {"dampCartK", &ctl.gains.dampCartK, 1}, {"dampWheelK", &ctl.gains.dampWheelK, 1},
+    {"dampAccel", &ctl.gains.dampAccel, 1}, {"dampVolt", &ctl.gains.dampVolt, 1},
+    {"centerKp", &ctl.gains.centerKp, 1}, {"centerKd", &ctl.gains.centerKd, 1},
+    {"catchDeg", &ctl.limits.catchAngle, RAD_TO_DEG}, {"tripDeg", &ctl.limits.tripAngle, RAD_TO_DEG},
+    {"wheelVolt", &ctl.limits.wheelVolt, 1}, {"cartAccel", &ctl.limits.cartAccel, 1},
+    {"cartSpeed", &ctl.limits.cartSpeed, 1},
+};
+constexpr int kTunables = sizeof(tunables) / sizeof(tunables[0]);
+float tunableDefaults[kTunables];
 
 bool focReady = false;
 bool wheelEnabled = false;
@@ -101,6 +122,11 @@ void loadSettings() {
   cfg.demoLoop = prefs.getBool("loop", false);
   cfg.focZero = prefs.getFloat("fZero", NOT_SET);
   cfg.focDir = prefs.getChar("fDir", 0);
+  cfg.wifi = prefs.getBool("wifi", true);
+  for (int i = 0; i < kTunables; ++i) {
+    tunableDefaults[i] = *tunables[i].v;
+    *tunables[i].v = prefs.getFloat(tunables[i].name, *tunables[i].v);
+  }
   prefs.end();
 }
 
@@ -117,6 +143,7 @@ void saveSettings() {
   prefs.putBool("loop", cfg.demoLoop);
   prefs.putFloat("fZero", cfg.focZero);
   prefs.putChar("fDir", cfg.focDir);
+  prefs.putBool("wifi", cfg.wifi);
   prefs.end();
 }
 
@@ -263,7 +290,7 @@ void homeTick() {
         z.homed = true;
         const char* why;
         ctl.request(mc::Request::HOME_DONE, z, &why);
-        Serial.println("HOME done: cart at centre (x = 0).");
+        web::con.println("HOME done: cart at centre (x = 0).");
       }
       break;
     default:
@@ -275,7 +302,7 @@ void startHome(bool alreadyRequested = false) {
   const char* why;
   z.homed = false;
   if (!alreadyRequested && !ctl.request(mc::Request::HOME_START, z, &why)) {
-    Serial.printf("HOME rejected: %s\n", why);
+    web::con.printf("HOME rejected: %s\n", why);
     return;
   }
   cart->setSpeedInHz(static_cast<uint32_t>(0.03f * hw::kStepsPerMeter));
@@ -283,12 +310,12 @@ void startHome(bool alreadyRequested = false) {
   cart->runBackward();
   cartMoving = true;
   homeStep = HomeStep::SEEK;
-  Serial.println("HOME: moving towards -X (idler end) at 30 mm/s.");
+  web::con.println("HOME: moving towards -X (idler end) at 30 mm/s.");
 }
 
 // ------------------------------------------------------------------ console
 void status() {
-  Serial.printf("S mode=%s state=%s fault=%s zero=%d foc=%d rail=%d homed=%d limit=%s "
+  web::con.printf("S mode=%s state=%s fault=%s zero=%d foc=%d rail=%d homed=%d limit=%s "
                 "theta=%.2fdeg rate=%.1fdps x=%.1fmm xd=%.3fm/s w=%.1frad/s U=%.2fV u=%.2fm/s2 "
                 "signs P%+.0f W%+.0f X%d\n",
                 mc::modeName(ctl.mode()), mc::stateName(ctl.state()), ctl.fault(), cfg.zeroValid, focReady,
@@ -298,7 +325,7 @@ void status() {
 }
 
 void help() {
-  Serial.println(
+  web::con.println(
       "Commands (settings marked * are saved in flash):\n"
       "  MODE A|B|C   choose mode (pendulum must hang still)*\n"
       "  RAIL 0|1     rail fitted? 0 = fixed base, mode A only*\n"
@@ -316,7 +343,9 @@ void help() {
       "               bob on the +X side = next mode, on the -X side = GO)\n"
       "  GO           what the GO gesture does: INIT/HOME if needed, damp, swing up\n"
       "  LOOP 0|1     demo loop: after a fall, damp and swing up again (max 5 tries)*\n"
-      "  DAMP         bring a swinging pendulum to rest");
+      "  DAMP         bring a swinging pendulum to rest\n"
+      "  SET k v / GAINS / SAVEGAINS / RESETGAINS   tune gains live*\n"
+      "  WIFI 0|1     phone hotspot MOMENTUM-xxxx (password momentum), page 192.168.4.1*");
 }
 
 void handle(String c) {
@@ -332,9 +361,9 @@ void handle(String c) {
     const mc::Mode mm = m == 'B' ? mc::Mode::B_CART : (m == 'C' ? mc::Mode::C_BOTH : mc::Mode::A_WHEEL);
     if (ctl.setMode(mm, z, &why)) {
       saveSettings();
-      Serial.printf("Mode %s.\n", mc::modeName(mm));
+      web::con.printf("Mode %s.\n", mc::modeName(mm));
     } else {
-      Serial.printf("MODE rejected: %s\n", why);
+      web::con.printf("MODE rejected: %s\n", why);
     }
   } else if (c.startsWith("RAIL ")) {
     cfg.railFitted = c.substring(5).toInt() != 0;
@@ -342,44 +371,44 @@ void handle(String c) {
     status();
   } else if (c == "INIT") {
     if (ctl.state() == mc::State::SWINGUP || ctl.state() == mc::State::BALANCE) {
-      Serial.println("INIT rejected: STOP first.");
+      web::con.println("INIT rejected: STOP first.");
       return;
     }
     autoStart.cancel();
-    Serial.println(wheelInit(true) ? "INIT ok (alignment stored), wheel off." : "INIT failed.");
+    web::con.println(wheelInit(true) ? "INIT ok (alignment stored), wheel off." : "INIT failed.");
   } else if (c == "ZERO") {
     if (!z.pivotOk) {
-      Serial.println("ZERO rejected: pivot encoder not readable.");
+      web::con.println("ZERO rejected: pivot encoder not readable.");
       return;
     }
     cfg.pivotZeroDeg = pivotRawDeg;
     cfg.zeroValid = true;
     saveSettings();
-    Serial.println("Upright stored in flash.");
+    web::con.println("Upright stored in flash.");
   } else if (c == "HOME") {
     if (!cart || !cfg.railFitted) {
-      Serial.println("HOME rejected: no rail (RAIL 1 to enable).");
+      web::con.println("HOME rejected: no rail (RAIL 1 to enable).");
       return;
     }
     startHome();
   } else if (c == "SWING" || c == "ARM") {
     if (ctl.request(c == "SWING" ? mc::Request::SWING : mc::Request::ARM, z, &why)) {
-      Serial.printf("%s: mode %s.\n", c.c_str(), mc::modeName(ctl.mode()));
+      web::con.printf("%s: mode %s.\n", c.c_str(), mc::modeName(ctl.mode()));
     } else {
-      Serial.printf("%s rejected: %s\n", c.c_str(), why);
+      web::con.printf("%s rejected: %s\n", c.c_str(), why);
     }
   } else if (c == "STOP") {
     ctl.request(mc::Request::STOP, z, &why);
     autoStart.cancel();
     homeStep = HomeStep::IDLE;
     allStop();
-    Serial.println("Stopped.");
+    web::con.println("Stopped.");
   } else if (c == "CLEAR") {
     ctl.request(mc::Request::CLEAR, z, &why);
-    Serial.println("Cleared; outputs off.");
+    web::con.println("Cleared; outputs off.");
   } else if (c.startsWith("JOG ")) {
     if (!cart || ctl.state() != mc::State::READY) {
-      Serial.println("JOG rejected: HOME first, and only in READY.");
+      web::con.println("JOG rejected: HOME first, and only in READY.");
       return;
     }
     const float mm = constrain(c.substring(4).toFloat(), -100.0f, 100.0f);
@@ -389,7 +418,7 @@ void handle(String c) {
     cart->moveTo(static_cast<int32_t>(target * hw::kStepsPerMeter));
   } else if (c.startsWith("PULSE ")) {
     if (!focReady || ctl.state() == mc::State::SWINGUP || ctl.state() == mc::State::BALANCE) {
-      Serial.println("PULSE rejected: INIT first, and not while running.");
+      web::con.println("PULSE rejected: INIT first, and not while running.");
       return;
     }
     const float v = constrain(c.substring(6).toFloat(), -6.0f, 6.0f);
@@ -404,13 +433,13 @@ void handle(String c) {
     wheel.disable();
     delay(150);
     sense(0.35f);
-    Serial.printf("PULSE %.1f V: theta moved %.1f deg (V>0 should give a negative change).\n", v,
+    web::con.printf("PULSE %.1f V: theta moved %.1f deg (V>0 should give a negative change).\n", v,
                   mc::wrapPi(z.theta - t0) * RAD_TO_DEG);
   } else if (c == "SIGNP") {
     cfg.pivotSign = -cfg.pivotSign;
     cfg.zeroValid = false;
     saveSettings();
-    Serial.println("Pivot sign flipped; ZERO again.");
+    web::con.println("Pivot sign flipped; ZERO again.");
   } else if (c == "SIGNW") {
     cfg.wheelSign = -cfg.wheelSign;
     saveSettings();
@@ -421,30 +450,100 @@ void handle(String c) {
       cart->setDirectionPin(pins::kDir, cfg.cartDirHighUp);
       saveSettings();
       z.homed = false;
-      Serial.println("Cart direction flipped; HOME again.");
+      web::con.println("Cart direction flipped; HOME again.");
     }
+  } else if (c.startsWith("SET ")) {
+    const int sp = c.indexOf(' ', 4);
+    const String name = sp > 0 ? c.substring(4, sp) : "";
+    const float val = sp > 0 ? c.substring(sp + 1).toFloat() : 0.0f;
+    const bool running = ctl.state() == mc::State::SWINGUP || ctl.state() == mc::State::BALANCE;
+    for (int i = 0; i < kTunables; ++i) {
+      if (name.equalsIgnoreCase(tunables[i].name)) {
+        // limits only while nothing moves; gains any time (that is how you tune)
+        if (running && tunables[i].v >= &ctl.limits.wheelVolt && tunables[i].v <= &ctl.limits.jp) {
+          web::con.println("SET rejected: limits only while stopped.");
+          return;
+        }
+        *tunables[i].v = val / tunables[i].scale;
+        web::con.printf("%s = %g (this power-up; SAVEGAINS to keep)\n", tunables[i].name, val);
+        return;
+      }
+    }
+    web::con.println("SET name value; names: see GAINS.");
+  } else if (c == "GAINS") {
+    for (int i = 0; i < kTunables; ++i)
+      web::con.printf("%s=%g%s", tunables[i].name, *tunables[i].v * tunables[i].scale, i % 4 == 3 ? "\n" : "  ");
+    web::con.println();
+  } else if (c == "SAVEGAINS" || c == "RESETGAINS") {
+    const bool reset = c == "RESETGAINS";
+    prefs.begin("momentum", false);
+    for (int i = 0; i < kTunables; ++i) {
+      if (reset) {
+        *tunables[i].v = tunableDefaults[i];
+        prefs.remove(tunables[i].name);
+      } else {
+        prefs.putFloat(tunables[i].name, *tunables[i].v);
+      }
+    }
+    prefs.end();
+    web::con.println(reset ? "Gains back to the built-in defaults." : "Gains saved to flash.");
+  } else if (c.startsWith("WIFI ")) {
+    cfg.wifi = c.substring(5).toInt() != 0;
+    saveSettings();
+    web::con.printf("Wi-Fi hotspot %s after the next power-up.\n", cfg.wifi ? "on" : "off");
   } else if (c.startsWith("UI ")) {
     cfg.gestures = c.substring(3).toInt() != 0;
     saveSettings();
-    Serial.printf("Gestures %s.\n", cfg.gestures ? "on" : "off");
+    web::con.printf("Gestures %s.\n", cfg.gestures ? "on" : "off");
   } else if (c.startsWith("LOOP ")) {
     cfg.demoLoop = c.substring(5).toInt() != 0;
     autoStart.loop = cfg.demoLoop;
     saveSettings();
-    Serial.printf("Demo loop %s.\n", cfg.demoLoop ? "on" : "off");
+    web::con.printf("Demo loop %s.\n", cfg.demoLoop ? "on" : "off");
   } else if (c == "GO") {
     autoStart.go();
-    Serial.println("GO: hands off.");
+    web::con.println("GO: hands off.");
   } else if (c == "DAMP") {
-    Serial.println(ctl.request(mc::Request::DAMP, z, &why) ? "Damping." : why);
+    web::con.println(ctl.request(mc::Request::DAMP, z, &why) ? "Damping." : why);
   } else if (c.startsWith("TEL ")) {
     telemetry = c.substring(4).toInt() != 0;
   } else if (c.length()) {
-    Serial.println("Unknown command, try HELP.");
+    web::con.println("Unknown command, try HELP.");
   }
 }
 
+void publishWeb() {
+  static uint32_t last = 0;
+  if (millis() - last < 50) return;
+  last = millis();
+  web::Snapshot s;
+  s.ms = millis();
+  s.mode = mc::modeName(ctl.mode())[0];
+  strncpy(s.state, mc::stateName(ctl.state()), sizeof(s.state) - 1);
+  strncpy(s.fault, ctl.fault(), sizeof(s.fault) - 1);
+  s.thetaDeg = z.theta * RAD_TO_DEG;
+  s.rateDps = z.thetaDot * RAD_TO_DEG;
+  s.xMm = z.x * 1000.0f;
+  s.xDot = z.xDot;
+  s.omega = z.omega;
+  s.volt = cmd.wheelVolt;
+  s.accel = cmd.cartAccel;
+  s.zeroOk = cfg.zeroValid;
+  s.focOk = focReady;
+  s.rail = cfg.railFitted;
+  s.homed = z.homed;
+  s.limitOk = z.limitOk;
+  s.gestures = cfg.gestures;
+  s.loop = cfg.demoLoop;
+  web::publish(s);
+}
+
 void readSerial() {
+  char buf[64];
+  while (web::nextCommand(buf, sizeof(buf))) {
+    web::con.printf("> %s\n", buf);
+    handle(String(buf));
+  }
   while (Serial.available()) {
     const char ch = static_cast<char>(Serial.read());
     if (ch == '\n' || ch == '\r') {
@@ -523,13 +622,13 @@ void runUi(float dt) {
         if (ctl.state() == mc::State::FAULT) ctl.request(mc::Request::CLEAR, z, &why);
         if (ctl.setMode(m, hang, &why)) {
           saveSettings();
-          Serial.printf("Gesture: mode %s.\n", mc::modeName(m));
+          web::con.printf("Gesture: mode %s.\n", mc::modeName(m));
         }
         break;
       }
       case mc::UiAction::GO:
         autoStart.go();
-        Serial.println("Gesture: GO, hands off.");
+        web::con.println("Gesture: GO, hands off.");
         break;
       default:
         break;
@@ -537,16 +636,16 @@ void runUi(float dt) {
   }
   switch (autoStart.update(ctl, z, dt)) {
     case mc::AutoAction::DO_INIT:
-      Serial.println(wheelInit(false) ? "Auto: wheel ready." : "Auto: wheel INIT failed.");
+      web::con.println(wheelInit(false) ? "Auto: wheel ready." : "Auto: wheel INIT failed.");
       break;
     case mc::AutoAction::DO_HOME:
       startHome(true);  // AutoStart has already moved the controller to HOMING
       break;
     case mc::AutoAction::STARTED:
-      Serial.printf("Auto: swing-up, mode %s.\n", mc::modeName(ctl.mode()));
+      web::con.printf("Auto: swing-up, mode %s.\n", mc::modeName(ctl.mode()));
       break;
     case mc::AutoAction::GAVE_UP:
-      Serial.printf("Auto: stopped (%s).\n", ctl.fault());
+      web::con.printf("Auto: stopped (%s).\n", ctl.fault());
       break;
     default:
       break;
@@ -561,6 +660,7 @@ void setup() {
   Serial.begin(115200);
   delay(500);
   loadSettings();
+  web::begin(cfg.wifi);
 
   strip.Begin();
   strip.ClearTo(RgbColor(0));
@@ -601,10 +701,11 @@ void setup() {
   sense(hw::kControlUs * 1e-6f);
   ctl.setMode(static_cast<mc::Mode>(cfg.mode > 2 ? 0 : cfg.mode), z, &why);
 
-  Serial.println("\nMomentum pendulum, three modes. Outputs are OFF. Type HELP.");
-  Serial.printf("pivot=%s wheelEnc=%s rail=%s limit=%s stepper=%s\n", z.pivotOk ? "OK" : "FAIL",
+  web::con.println("\nMomentum pendulum, three modes. Outputs are OFF. Type HELP.");
+  web::con.printf("pivot=%s wheelEnc=%s rail=%s limit=%s stepper=%s\n", z.pivotOk ? "OK" : "FAIL",
                 wheelSensor.currWireError == 0 ? "OK" : "FAIL", cfg.railFitted ? "yes" : "no",
                 z.limitOk ? "closed" : "OPEN", cart ? "OK" : "FAIL");
+  if (cfg.wifi) web::con.printf("Phone: join Wi-Fi %s (password momentum), open http://192.168.4.1\n", web::ssid());
   status();
 }
 
@@ -625,7 +726,7 @@ void loop() {
       cmd = ctl.step(z);
       if (ctl.state() == mc::State::FAULT || ctl.state() == mc::State::SAFE || ctl.state() == mc::State::READY) {
         allStop();
-        if (ctl.state() == mc::State::FAULT && before != mc::State::FAULT) Serial.printf("FAULT: %s\n", ctl.fault());
+        if (ctl.state() == mc::State::FAULT && before != mc::State::FAULT) web::con.printf("FAULT: %s\n", ctl.fault());
       } else {
         applyWheel(cmd);
         applyCart(cmd);
@@ -637,6 +738,7 @@ void loop() {
   }
 
   renderLeds();
+  publishWeb();
   if (telemetry && millis() - lastTelemetryMs >= hw::kTelemetryMs) {
     lastTelemetryMs = millis();
     Serial.printf("T,%lu,%s,%s,%.2f,%.1f,%.1f,%.3f,%.1f,%.2f,%.2f\n", millis(), mc::modeName(ctl.mode()),
