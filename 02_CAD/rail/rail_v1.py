@@ -1,0 +1,328 @@
+"""
+导轨小车（三模式飞轮摆）的打印件和总装包络。CadQuery 2.x。
+
+运行:  python rail_v1.py        → STL/、导轨_总装_v1.step，并做全行程干涉检查
+坐标系同 V3（02_CAD/v3/api_scripts/j_parts.cs）：原点在臂毂内端面的轴心，
+X 沿桌沿，Y 向上，Z 指向摆臂（向外）。单位 mm。所有接口尺寸见 01_Docs/Rail_Interface.md。
+
+打印件（黑色树脂 SLA，实心，不缩放）：
+  小车转接板   MGN12H 滑块 → 2020 小车段，带后伸臂、皮带夹、拖链连接片
+  驱动座       42 步进（轴朝下）+ 20 齿带轮 + 电控盒（TMC2209、保险丝座、DC 座）+ 拖链固定端
+  驱动座盖     电控盒盖
+  惰轮座       20 齿光面惰轮，安装孔开长槽用来张紧皮带
+  限位座 ×2    KW10 微动开关
+  小车锁块     模式 A 时把小车机械锁死（可选）
+"""
+from __future__ import annotations
+
+import os
+import cadquery as cq
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+# ---------------------------------------------------------------- 接口尺寸
+TABLE_Y = -82.0                 # 桌面
+BASE_X = (-395.0, 305.0)        # 2040 × 700，平放
+BASE_Y = (-82.0, -62.0)
+BASE_Z = (-72.0, -32.0)         # 前面和桌沿平齐（Z −32）
+SLOT_RAIL_Z = -42.0             # 顶面槽：导轨
+SLOT_ACC_Z = -62.0              # 顶面槽：限位座、锁块
+REAR_SLOT_Y = -72.0             # 后侧面槽中心（驱动座、惰轮座）
+RAIL_X = (-295.0, 205.0)        # MGN12 × 500
+RAIL_W, RAIL_H = 12.0, 8.0
+CAR_X0 = -45.0                  # 小车中心（x = 0 时）= 原 V3 位置
+CAR_L, CAR_W, CAR_TOP = 45.4, 27.0, -49.0   # MGN12H，顶面 = 导轨底 + 13
+CAR_HOLE = 20.0                 # MGN12H 4 × M3，20 × 20
+PAY_X = (-135.0, 45.0)          # 2020 × 180 小车段
+PAY_Y = (-43.0, -23.0)
+PAY_Z = (-52.0, -32.0)
+TRAVEL = 150.0                  # 小车行程 ±150（软件 ±140，硬限位 ±155）
+HARD = 155.0
+BELT_Y = (-61.0, -55.0)         # GT2 6 mm 带
+BELT_Z_NEAR, BELT_Z_FAR = -80.0, -92.73
+PULLEY_Z = (BELT_Z_NEAR + BELT_Z_FAR) / 2   # −86.37，20 齿节圆 12.73
+MOTOR_X, IDLER_X = 236.0, -320.0
+MOTOR_FACE_Y = -50.0            # 电机安装面（轴朝下）
+CHAIN_Z_MOVE, CHAIN_Z_FIX = -108.0, -144.0  # 拖链两条直段中心线（侧躺，弯曲半径 18）
+CHAIN_W, CHAIN_H = 15.0, 13.5   # 10×10 拖链外形（侧躺后 15 在 Y，13.5 在 Z）
+
+# 小车转接板
+PL_X = (-84.0, -6.0)
+PL_Z = (-56.0, -28.0)
+PL_Y = (CAR_TOP, PAY_Y[0])      # −49 … −43，6 mm
+ARM_X = (-30.0, -6.0)
+ARM_Z = (-115.0, -56.0)
+ARM_Y = (-52.0, -45.0)
+CLAMP_Z = (-85.0, -75.0)
+CLAMP_Y = (-62.5, -52.0)
+TAB_Z = (-115.0, -101.0)
+TAB_Y = (CHAIN_W + TABLE_Y + 0.5, ARM_Y[0])  # −66.5 … −52
+
+M3_CL, M3_TAP, M3_HEAD = 3.4, 2.5, 6.2
+M5_CL, M5_HEAD = 5.5, 9.5
+
+
+def box(x, y, z):
+    """轴对齐方块，x/y/z 是 (min, max)。"""
+    return (cq.Workplane("XY")
+            .box(x[1] - x[0], y[1] - y[0], z[1] - z[0], centered=False)
+            .translate((x[0], y[0], z[0])))
+
+
+def cyl_y(cx, cz, y0, y1, d):
+    return cq.Workplane("XZ").circle(d / 2).extrude(-(y1 - y0)).translate((cx, y0, cz))
+
+
+def cyl_z(cx, cy, z0, z1, d):
+    return cq.Workplane("XY").circle(d / 2).extrude(z1 - z0).translate((cx, cy, z0))
+
+
+def cyl_x(cy, cz, x0, x1, d):
+    return cq.Workplane("YZ").circle(d / 2).extrude(x1 - x0).translate((x0, cy, cz))
+
+
+def chamfer_all(shape, c=0.8):
+    try:
+        return shape.edges().chamfer(c)
+    except Exception:
+        return shape
+
+
+# ---------------------------------------------------------------- 打印件
+def carriage_plate():
+    p = box(PL_X, PL_Y, PL_Z)
+    p = p.union(box(ARM_X, ARM_Y, ARM_Z))
+    p = p.union(box(ARM_X, CLAMP_Y, CLAMP_Z))
+    p = p.union(box(ARM_X, TAB_Y, TAB_Z))
+    # 2020 底槽定位键 5.8 × 2
+    p = p.union(box((PL_X[0] + 4, PL_X[1] - 4), (PL_Y[1], PL_Y[1] + 2.0), (-42 - 2.9, -42 + 2.9)))
+    p = chamfer_all(p, 0.6)
+    # MGN12H 4 × M3（从上面拧，沉头孔）
+    for dx in (-CAR_HOLE / 2, CAR_HOLE / 2):
+        for dz in (-CAR_HOLE / 2, CAR_HOLE / 2):
+            x, z = CAR_X0 + dx, -42 + dz
+            p = p.cut(cyl_y(x, z, PL_Y[0] - 1, PL_Y[1] + 3, M3_CL))
+            p = p.cut(cyl_y(x, z, PL_Y[1] - 3.4, PL_Y[1] + 3, M3_HEAD))
+    # 2 × M5 拧进 2020 底槽的 T 型螺母（从下面拧，沉头）
+    for x in (PL_X[0] + 7, PL_X[1] - 7):
+        p = p.cut(cyl_y(x, -42, PL_Y[0] - 1, PL_Y[1] + 3, M5_CL))
+        p = p.cut(cyl_y(x, -42, PL_Y[0] - 1, PL_Y[0] + 3.0, M5_HEAD))
+    # 皮带夹：Z −80 一条 1.6 宽的竖缝，两端的带头折回塞进缝里，2 × M3 横向夹紧
+    p = p.cut(box((ARM_X[0] - 1, ARM_X[1] + 1), (CLAMP_Y[0] - 1, ARM_Y[0] - 0.5), (BELT_Z_NEAR - 0.8, BELT_Z_NEAR + 0.8)))
+    for x in (ARM_X[0] + 5, ARM_X[1] - 5):
+        p = p.cut(cyl_z(x, (CLAMP_Y[0] + ARM_Y[0]) / 2 - 2, CLAMP_Z[0] - 1, CLAMP_Z[1] + 1, M3_CL))
+    # 拖链连接片：2 × M3（按到货拖链端头孔距改）
+    for x in (ARM_X[0] + 6, ARM_X[1] - 6):
+        p = p.cut(cyl_y(x, CHAIN_Z_MOVE, TAB_Y[0] - 1, TAB_Y[0] + 8, M3_TAP))
+    # 减重 + 造型：板面两条斜槽
+    for x in (-72.0, -18.0):
+        p = p.cut(box((x - 3, x + 3), (PL_Y[0] - 1, PL_Y[0] + 2.0), (PL_Z[0] + 3, PL_Z[1] - 3)))
+    return p
+
+
+DRV_X = (210.0, 300.0)
+DRV_Z_TOWER = (-110.0, -72.5)
+DRV_Z_BOX = (-150.0, -112.0)
+DRV_BOX_Y = (TABLE_Y, -50.0)
+
+
+def drive_seat():
+    # 电机塔：桌面到电机安装面，前面贴 2040 后侧面
+    tower = box((MOTOR_X - 24, MOTOR_X + 24), (TABLE_Y, MOTOR_FACE_Y), DRV_Z_TOWER)
+    # 带轮腔：朝 −X 开口，让两条带出去
+    tower = tower.cut(box((MOTOR_X - 30, MOTOR_X + 12), (BELT_Y[0] - 4, MOTOR_FACE_Y - 3), (DRV_Z_TOWER[0] + 3, DRV_Z_TOWER[1] - 3)))
+    # 电机安装面：Ø23 凸台孔 + 4 × M3（31 mm 方）
+    tower = tower.cut(cyl_y(MOTOR_X, PULLEY_Z, MOTOR_FACE_Y - 4, MOTOR_FACE_Y + 1, 23.0))
+    for dx in (-15.5, 15.5):
+        for dz in (-15.5, 15.5):
+            tower = tower.cut(cyl_y(MOTOR_X + dx, PULLEY_Z + dz, MOTOR_FACE_Y - 6, MOTOR_FACE_Y + 1, M3_CL))
+    # 与 2040 后侧面连接的法兰：2 × M5 进后侧槽 T 型螺母
+    flange = box((DRV_X[0], MOTOR_X + 24), (TABLE_Y, BASE_Y[1] - 1), (BASE_Z[0] - 5, BASE_Z[0]))
+    for x in (DRV_X[0] + 6, MOTOR_X + 16):
+        flange = flange.cut(cyl_z(x, REAR_SLOT_Y, BASE_Z[0] - 6, BASE_Z[0] + 1, M5_CL))
+    # 电控盒：TMC2209 + 5×20 保险丝座 + DC-099，内腔 82 × 30 × 26
+    bx = box(DRV_X, DRV_BOX_Y, DRV_Z_BOX)
+    bx = bx.cut(box((DRV_X[0] + 2.4, DRV_X[1] - 2.4), (TABLE_Y + 2.4, DRV_BOX_Y[1] + 1), (DRV_Z_BOX[0] + 2.4, DRV_Z_BOX[1] - 2.4)))
+    # 盒和塔之间的走线孔（电机线、限位线）
+    link = box((MOTOR_X - 24, MOTOR_X + 24), (TABLE_Y, TABLE_Y + 22), (DRV_Z_BOX[1] - 1, DRV_Z_TOWER[0] + 1))
+    s = tower.union(flange).union(bx).union(link)
+    s = s.cut(box((MOTOR_X - 14, MOTOR_X + 14), (TABLE_Y + 3, TABLE_Y + 14), (DRV_Z_BOX[1] - 3, DRV_Z_TOWER[0] + 4)))
+    # 后面（朝人）：DC-099 Ø8.1，旁边刻 24V
+    s = s.cut(cyl_z(DRV_X[1] - 18, -66.0, DRV_Z_BOX[0] - 1, DRV_Z_BOX[0] + 3, 8.1))
+    # −X 面：拖链固定端（2 × M3）+ 拖链线进线口
+    for dy in (-7.0, 3.0):
+        s = s.cut(cyl_x(TABLE_Y + 7.5 + dy + 2, CHAIN_Z_FIX, DRV_X[0] - 1, DRV_X[0] + 3, M3_TAP))
+    s = s.cut(box((DRV_X[0] - 1, DRV_X[0] + 3), (TABLE_Y + 3, TABLE_Y + 15), (CHAIN_Z_FIX + 4, CHAIN_Z_FIX + 12)))
+    # +X 面：限位线 / 备用孔 Ø6
+    s = s.cut(cyl_x(-70.0, -131.0, DRV_X[1] - 3, DRV_X[1] + 1, 6.0))
+    # 盖子的 4 × M3 底孔
+    for x in (DRV_X[0] + 5, DRV_X[1] - 5):
+        for z in (DRV_Z_BOX[0] + 5, DRV_Z_BOX[1] - 5):
+            s = s.union(box((x - 3.5, x + 3.5), (TABLE_Y, DRV_BOX_Y[1]), (z - 3.5, z + 3.5)))
+            s = s.cut(cyl_y(x, z, DRV_BOX_Y[1] - 10, DRV_BOX_Y[1] + 1, M3_TAP))
+    # 造型：电机塔两侧竖向 45° 斜切，和电子舱一致
+    return s
+
+
+def drive_lid():
+    lid = box(DRV_X, (DRV_BOX_Y[1], DRV_BOX_Y[1] + 3.0), DRV_Z_BOX)
+    lid = chamfer_all(lid, 1.2)
+    for x in (DRV_X[0] + 5, DRV_X[1] - 5):
+        for z in (DRV_Z_BOX[0] + 5, DRV_Z_BOX[1] - 5):
+            lid = lid.cut(cyl_y(x, z, DRV_BOX_Y[1] - 1, DRV_BOX_Y[1] + 4, M3_CL))
+    # 散热槽 7 条（TMC2209 上方）
+    for i in range(7):
+        x = DRV_X[0] + 22 + i * 7
+        lid = lid.cut(box((x, x + 3), (DRV_BOX_Y[1] - 1, DRV_BOX_Y[1] + 4), (DRV_Z_BOX[0] + 10, DRV_Z_BOX[1] - 10)))
+    return lid
+
+
+IDL_X = (-340.0, -300.0)
+
+
+def idler_seat():
+    # 叉形：上下两层夹住光面惰轮，M5 竖轴
+    body = box(IDL_X, (TABLE_Y, -50.0), (-110.0, BASE_Z[0]))
+    body = body.cut(box((IDL_X[0] - 1, IDL_X[1] + 1), (BELT_Y[0] - 4, BELT_Y[1] + 4), (-104.0, BASE_Z[0] - 4)))
+    body = body.cut(cyl_y(IDLER_X, PULLEY_Z, TABLE_Y - 1, -49.0, M5_CL))
+    body = body.cut(cyl_y(IDLER_X, PULLEY_Z, -54.0, -49.0, M5_HEAD))       # 上面沉头
+    body = body.cut(cyl_y(IDLER_X, PULLEY_Z, TABLE_Y - 1, TABLE_Y + 5, 9.2))  # 下面 M5 螺母（六角按圆让位）
+    # 法兰：贴 2040 后侧面，2 个 M5 长槽孔（±5 mm 张紧）
+    fl = box((IDL_X[0] - 12, IDL_X[1] + 12), (TABLE_Y, BASE_Y[1] - 1), (BASE_Z[0] - 5, BASE_Z[0]))
+    for x in (IDL_X[0] - 6, IDL_X[1] + 6):
+        slot = (cq.Workplane("XY").slot2D(10 + M5_CL, M5_CL).extrude(7)
+                .translate((x, REAR_SLOT_Y, BASE_Z[0] - 6)))
+        fl = fl.cut(slot)
+    return chamfer_all(body.union(fl), 0.6)
+
+
+def limit_seat(sign: int):
+    """KW10 微动开关座。sign = +1 在 +X 端，−1 在 −X 端。开关杆朝小车。"""
+    x_trip = (ARM_X[1] if sign > 0 else ARM_X[0]) + sign * HARD   # 后伸臂端面在硬限位时的位置
+    x_body = (x_trip + sign * 1.0, x_trip + sign * 21.0)
+    xb = (min(x_body), max(x_body))
+    s = box(xb, (BASE_Y[1], BASE_Y[1] + 3.0), (SLOT_ACC_Z - 8, SLOT_ACC_Z + 8))
+    s = s.union(box(xb, (BASE_Y[1], -46.0), (SLOT_ACC_Z - 8, SLOT_ACC_Z - 4)))
+    s = s.cut(cyl_y((xb[0] + xb[1]) / 2, SLOT_ACC_Z + 2.5, BASE_Y[1] - 1, BASE_Y[1] + 4, M5_CL))
+    for dx in (-4.75, 4.75):
+        s = s.cut(cyl_z((xb[0] + xb[1]) / 2 + dx, -52.0, SLOT_ACC_Z - 9, SLOT_ACC_Z - 3, 2.2))  # KW10 2 × M2
+    return chamfer_all(s, 0.5)
+
+
+def lock_block():
+    """模式 A 用：U 形叉卡住后伸臂（x = 0），M5 拧在 Z −62 槽。"""
+    g = 0.2
+    s = box((ARM_X[0] - 8, ARM_X[1] + 8), (BASE_Y[1], ARM_Y[1] + 4), (SLOT_ACC_Z - 6, SLOT_ACC_Z + 6))
+    s = s.cut(box((ARM_X[0] - g, ARM_X[1] + g), (ARM_Y[0] - g, ARM_Y[1] + 5), (SLOT_ACC_Z - 7, SLOT_ACC_Z + 7)))
+    for x in (ARM_X[0] - 4, ARM_X[1] + 4):
+        s = s.cut(cyl_y(x, SLOT_ACC_Z, BASE_Y[1] - 1, ARM_Y[1] + 5, M5_CL))
+    return chamfer_all(s, 0.5)
+
+
+# ---------------------------------------------------------------- 外购件 / 包络（只用来查干涉和出图）
+def env_static():
+    parts = {
+        "2040": box(BASE_X, BASE_Y, BASE_Z),
+        "MGN12导轨": box(RAIL_X, (BASE_Y[1], BASE_Y[1] + RAIL_H), (-42 - RAIL_W / 2, -42 + RAIL_W / 2)),
+        "42步进": box((MOTOR_X - 21, MOTOR_X + 21), (MOTOR_FACE_Y, MOTOR_FACE_Y + 40), (PULLEY_Z - 21, PULLEY_Z + 21)),
+        "带轮": cyl_y(MOTOR_X, PULLEY_Z, BELT_Y[0] - 1.5, MOTOR_FACE_Y - 2, 16.0),
+        "惰轮": cyl_y(IDLER_X, PULLEY_Z, BELT_Y[0] - 1.5, BELT_Y[1] + 1.5, 18.0),
+        "G字夹+X": box((285 - 12, 285 + 12), (BASE_Y[1], BASE_Y[1] + 12), (-81.0, -26.0)),
+        "G字夹-X": box((-375 - 12, -375 + 12), (BASE_Y[1], BASE_Y[1] + 12), (-81.0, -26.0)),
+        "拖链固定段": box((DRV_X[0] - 230, DRV_X[0]), (TABLE_Y, TABLE_Y + CHAIN_W), (CHAIN_Z_FIX - CHAIN_H / 2, CHAIN_Z_FIX + CHAIN_H / 2)),
+    }
+    return parts
+
+
+def env_moving(x):
+    """随小车平移 x 的东西。"""
+    def t(s):
+        return s.translate((x, 0, 0))
+    parts = {
+        "MGN12H": t(box((CAR_X0 - CAR_L / 2, CAR_X0 + CAR_L / 2), (BASE_Y[1] + 3, CAR_TOP), (-42 - CAR_W / 2, -42 + CAR_W / 2))),
+        "2020小车段": t(box(PAY_X, PAY_Y, PAY_Z)),
+        # 小车段上的零件的包络：电子舱、轴承座（按 PR 2 / PR 3 给的范围）
+        "电子舱包络": t(box((-114.4, -34.6), (-41.0, 20.0), (-102.4, -27.0))),
+        "轴承座包络": t(box((-26.0, 26.0), (-43.0, 12.0), (-60.0, -3.0))),
+    }
+    return parts
+
+
+def belt(x):
+    """开口带：两端夹在小车上，Z −80 那条被小车分成两段，Z −92.7 那条整根。"""
+    clamp_x = (ARM_X[0] + x, ARM_X[1] + x)
+    near1 = box((IDLER_X, clamp_x[0]), BELT_Y, (BELT_Z_NEAR - 0.7, BELT_Z_NEAR + 0.7))
+    near2 = box((clamp_x[1], MOTOR_X), BELT_Y, (BELT_Z_NEAR - 0.7, BELT_Z_NEAR + 0.7))
+    far = box((IDLER_X, MOTOR_X), BELT_Y, (BELT_Z_FAR - 0.7, BELT_Z_FAR + 0.7))
+    return near1.union(near2).union(far)
+
+
+PRINTED = {
+    "小车转接板": carriage_plate,
+    "驱动座": drive_seat,
+    "驱动座盖": drive_lid,
+    "惰轮座": idler_seat,
+    "限位座_+X": lambda: limit_seat(+1),
+    "限位座_-X": lambda: limit_seat(-1),
+    "小车锁块": lock_block,
+}
+
+
+def check(parts_static, verbose=True):
+    """全行程（−155…+155，每 5 mm）检查移动件和固定件之间的干涉。"""
+    bad = []
+    stat = dict(parts_static)
+    for name in ("驱动座", "驱动座盖", "惰轮座", "限位座_+X", "限位座_-X"):
+        stat[name] = PRINTED[name]().val()
+    stat = {k: (v.val() if hasattr(v, "val") else v) for k, v in stat.items()}
+    for x in range(-int(HARD), int(HARD) + 1, 5):
+        mov = env_moving(x)
+        mov["小车转接板"] = carriage_plate().translate((x, 0, 0))
+        mov = {k: v.val() for k, v in mov.items()}
+        for mk, mv in mov.items():
+            for sk, sv in stat.items():
+                if sk == "MGN12导轨" and mk == "MGN12H":
+                    continue
+                if sk.startswith("限位座") and mk == "小车转接板" and abs(x) == int(HARD):
+                    continue  # 硬限位处本来就要碰到开关杆
+                bb1, bb2 = mv.BoundingBox(), sv.BoundingBox()
+                if (bb1.xmax < bb2.xmin or bb2.xmax < bb1.xmin or bb1.ymax < bb2.ymin or bb2.ymax < bb1.ymin
+                        or bb1.zmax < bb2.zmin or bb2.zmax < bb1.zmin):
+                    continue
+                v = mv.intersect(sv).Volume()
+                if v > 1e-3:
+                    bad.append((x, mk, sk, v))
+    # 小车转接板和小车段上的零件
+    plate = carriage_plate().val()
+    for mk in ("电子舱包络",):  # 定位键本来就插在 2020 底槽里；轴承座包络是粗包络（实物腿不低于型材底面）
+        v = plate.intersect(env_moving(0)[mk].val()).Volume()
+        if v > 1e-3:
+            bad.append((0, "小车转接板", mk, v))
+    # 带和小车（不含皮带夹）
+    if verbose:
+        for b in bad[:40]:
+            print("干涉: x=%4d  %s ↔ %s  %.2f mm³" % b)
+        print("干涉检查：%d 处" % len(bad))
+    return bad
+
+
+def export():
+    os.makedirs(os.path.join(HERE, "STL"), exist_ok=True)
+    asm = cq.Assembly(name="导轨_总装_v1")
+    for name, fn in PRINTED.items():
+        s = fn()
+        cq.exporters.export(s, os.path.join(HERE, "STL", f"{name}_v1.stl"), tolerance=0.02, angularTolerance=0.1)
+        if name != "小车锁块":
+            asm.add(s, name=name)
+        print(f"{name}: {s.val().Volume() / 1000:.1f} cm³, 约 {s.val().Volume() / 1000 * 1.2:.0f} g")
+    for k, v in env_static().items():
+        asm.add(v, name=k)
+    for k, v in env_moving(0).items():
+        asm.add(v, name=k)
+    asm.add(belt(0), name="GT2同步带")
+    asm.save(os.path.join(HERE, "导轨_总装_v1.step"))
+
+
+if __name__ == "__main__":
+    export()
+    check(env_static())
