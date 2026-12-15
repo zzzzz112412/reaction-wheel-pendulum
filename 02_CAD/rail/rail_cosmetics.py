@@ -150,11 +150,53 @@ def carriage_plate_v2():
     return p.union(fin)
 
 
+# ---------------------------------------------------------------- F 夹垫块（第 4 轮）
+# F 夹的固定钳口在导杆顶端、离导杆有“喉深”那么远。导杆贴着桌沿（Z −32 外面），喉深 50–80 的夹子
+# 钳口会落在 Z −80 … −110，已经在 2040（Z −72…−32）后面了，直接夹只压到桌面。
+# 垫块：上板压在 2040 顶面并用 2 × M5 拧进顶面后槽（Z −62）的 T 型螺母；后半段是实心脚，坐在桌面上，
+# 顶面一直延伸到 Z −128。钳口落在 Z −40 … −125 任何地方都能把 2040 压住，不用量夹子。
+FC_W = 30.0                    # 垫块 X 宽
+FC_TOP = -52.0                 # 垫块顶面（2040 顶面 −62 上面 10 mm）
+FC_Z = (-128.0, -33.0)         # 前沿离桌沿 1 mm
+FC_X = (-375.0, 290.0)         # 两个夹子的位置（+X 比 V4 的 CLAMP_X 再往外 5 mm，离摆远一点；垫块外沿和 2040 端面齐）
+
+
+def clamp_pad(xc):
+    x = (xc - FC_W / 2, xc + FC_W / 2)
+    p = box(x, (R.BASE_Y[1], FC_TOP), (R.BASE_Z[0], FC_Z[1]))           # 压在 2040 上的板
+    p = p.union(box(x, (R.TABLE_Y, FC_TOP), (FC_Z[0], R.BASE_Z[0] - 0.4)))  # 坐在桌面上的脚
+    # 底面定位键插进 2040 顶面后槽（槽口 6.2，键 5.8 × 2）
+    p = p.union(box((x[0] + 3, x[1] - 3), (R.BASE_Y[1] - 2.0, R.BASE_Y[1]), (R.SLOT_ACC_Z - 2.9, R.SLOT_ACC_Z + 2.9)))
+    p = R.chamfer_all(p, 0.8)
+    for dx in (-8.0, 8.0):
+        p = p.cut(cyl_y(xc + dx, R.SLOT_ACC_Z, R.BASE_Y[1] - 3, FC_TOP + 1, R.M5_CL))
+        p = p.cut(cyl_y(xc + dx, R.SLOT_ACC_Z, FC_TOP - 4.0, FC_TOP + 1, R.M5_HEAD))
+    # 脚底掏空省料（留 2.5 壁），顶面压钳口的地方保持实心 5 mm
+    p = p.cut(box((x[0] + 2.5, x[1] - 2.5), (R.TABLE_Y - 1, FC_TOP - 5.0), (FC_Z[0] + 2.5, R.BASE_Z[0] - 3.0)))
+    # 顶面 3 道防滑浅槽（0.6 深），也是和电机罩一样的横纹
+    for z in (-120.0, -105.0, -90.0):
+        p = p.cut(box((x[0] - 1, x[1] + 1), (FC_TOP - 0.6, FC_TOP + 1), (z - 0.6, z + 0.6)))
+    return p
+
+
+def fclamp_env(xc, throat=80.0, bar=(20.0, 8.0)):
+    """F 夹近似外形（查干涉用，不打印）：固定钳口朝上，导杆贴桌沿外面竖着，丝杆手柄在桌面下面。
+    导杆按最坏情况放：20 mm 那一边沿 Z（离桌沿往外 20 mm）。"""
+    bz0 = R.BASE_Z[1] + 1.0                                 # 导杆内面离桌沿 1 mm
+    bw = bar[1] / 2
+    jaw_y = (FC_TOP, FC_TOP + 22.0)
+    c = box((xc - bw, xc + bw), (R.TABLE_Y - 118 - 40, jaw_y[1] + 8), (bz0, bz0 + bar[0]))
+    c = c.union(box((xc - 11, xc + 11), jaw_y, (bz0 - throat - 8, bz0 + bar[0])))
+    c = c.union(box((xc - 11, xc + 11), (R.TABLE_Y - 118 - 22, R.TABLE_Y - 118), (bz0 - throat - 8, bz0 + bar[0])))
+    return c
+
+
 PARTS = {
     "电机罩": motor_hood,
     "刻度尺_-X": lambda: scale_strip(-1),
     "刻度尺_+X": lambda: scale_strip(+1),
     "小车转接板": carriage_plate_v2,
+    "F夹垫块": lambda: clamp_pad(FC_X[1]).translate((-FC_X[1], 0, 0)),
 }
 
 
