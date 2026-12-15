@@ -19,7 +19,7 @@
 namespace mc {
 
 enum class Mode : uint8_t { A_WHEEL, B_CART, C_BOTH };
-enum class State : uint8_t { SAFE, HOMING, READY, SWINGUP, BALANCE, FAULT };
+enum class State : uint8_t { SAFE, HOMING, READY, SWINGUP, BALANCE, FAULT, DAMPING };
 
 const char* modeName(Mode m);
 const char* stateName(State s);
@@ -61,6 +61,14 @@ struct Gains {
   float centerKd = 10.0f;
   float holdKp = 60.0f;        // mode A: cart position hold (if not locked)
   float holdKd = 15.0f;
+  // Damping (bring a swinging pendulum to rest before a new swing-up)
+  float dampAccel = 3.0f;      // m/s^2 max, cart (B, C)
+  float dampCartK = 1.5f;      // m/s^2 per rad/s of thetaDot*cos(theta)
+  float dampCenterKp = 8.0f;   // soft centring while damping (the stiff one fights the damping)
+  float dampCenterKd = 8.0f;
+  float dampVolt = 3.0f;       // V max, wheel (A)
+  float dampWheelK = 1.0f;     // V per rad/s
+  float dampTimeout = 30.0f;   // s, then give up (SAFE)
 };
 
 struct Limits {
@@ -78,9 +86,10 @@ struct Limits {
   float pumpEnergyMargin = 1.02f; // pump until E >= margin * E_top (mode A)
   float mgl = 0.1502f;            // N m       (pendulum_sizing.V3)
   float jp = 1.806e-3f;           // kg m^2
+  float controlPeriod = 0.002f;   // s, step() rate
 };
 
-enum class Request : uint8_t { HOME_DONE, HOME_START, SWING, ARM, STOP, CLEAR };
+enum class Request : uint8_t { HOME_DONE, HOME_START, SWING, ARM, STOP, CLEAR, DAMP };
 
 class Controller {
  public:
@@ -108,11 +117,73 @@ class Controller {
   Command swingup(const Measurement& z);
   Command balance(const Measurement& z);
   Command cartHold(const Measurement& z) const;
+  Command damp(const Measurement& z);
   bool needsCart() const { return mode_ != Mode::A_WHEEL; }
 
   Mode mode_ = Mode::A_WHEEL;
   State state_ = State::SAFE;
   const char* fault_ = "none";
+  float dampT_ = 0.0f;
+};
+
+// ---------------------------------------------------------------- gesture UI
+// Lets the machine run without a laptop: the pendulum itself is the button.
+// From hanging still, push the arm out to one side (20..70 deg off the bottom)
+// and hold it still there for holdTime:
+//   +X side (towards the bearing block / stepper motor)  ->  NEXT_MODE
+//   -X side                                               ->  GO (start)
+// One action per gesture: the arm must come back near the bottom before the
+// next one counts. Only active while nothing moves (SAFE / READY / FAULT) and
+// the upright zero is known.
+enum class UiAction : uint8_t { NONE, NEXT_MODE, GO };
+
+class GestureUi {
+ public:
+  float holdTime = 1.0f;    // s
+  float minOffset = 0.35f;  // 20 deg off the bottom
+  float maxOffset = 1.22f;  // 70 deg
+  float stillRate = 0.35f;  // 20 deg/s
+  float rearm = 0.17f;      // back within 10 deg of the bottom re-arms
+
+  UiAction update(const Measurement& z, State s, float dt);
+  float progress() const { return holdTime > 0.0f ? t_ / holdTime : 0.0f; }  // 0..1 while holding
+  int side() const { return side_; }  // +1, -1, 0
+  void reset() { t_ = 0.0f; side_ = 0; latched_ = true; }
+
+ private:
+  float t_ = 0.0f;
+  int side_ = 0;
+  bool latched_ = true;  // start latched: the arm has to be seen at the bottom first
+};
+
+// Next mode in the A -> B -> C cycle; B and C are skipped without a rail.
+Mode nextMode(Mode m, bool cartPresent);
+
+// ---------------------------------------------------------------- auto start
+// Runs the start-up chain after a GO gesture (or after a fall in demo loop):
+// hands-off pause -> CLEAR -> wheel INIT if needed -> HOME if needed ->
+// actively damp the swing (DAMPING) -> hang still -> SWING. INIT and HOME are
+// hardware jobs, so update() returns what the hardware layer has to do next.
+enum class AutoAction : uint8_t { NONE, DO_INIT, DO_HOME, STARTED, GAVE_UP };
+
+class AutoStart {
+ public:
+  float handsOff = 1.0f;    // s after the gesture before anything moves
+  float settle = 0.5f;      // s hanging still before the swing-up
+  bool loop = false;        // demo loop: start again after "fell over"
+  int maxRetries = 5;       // consecutive falls before the loop gives up
+  float goodRun = 10.0f;    // s of balance that resets the retry count
+
+  void go() { step_ = Step::HANDS_OFF; t_ = 0.0f; }
+  void cancel() { step_ = Step::IDLE; t_ = 0.0f; }
+  bool busy() const { return step_ != Step::IDLE; }
+  AutoAction update(Controller& c, const Measurement& z, float dt);
+
+ private:
+  enum class Step : uint8_t { IDLE, HANDS_OFF, INIT, HOME, DAMP };
+  Step step_ = Step::IDLE;
+  float t_ = 0.0f, balanceT_ = 0.0f;
+  int retries_ = 0;
 };
 
 float clampf(float v, float lo, float hi);

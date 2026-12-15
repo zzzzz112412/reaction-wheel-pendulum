@@ -84,6 +84,80 @@ static Run sim(Controller& c, Mode m, double th0, Request req, bool cart, double
   return r;
 }
 
+
+// One plant integration step (RK4) under a command; shared by the auto tests.
+static void plantStep(Plant& p, const Command& cmd, bool cart) {
+  double u = cmd.cartEnable ? cmd.cartAccel : -40 * p.xd;
+  if (!cart) u = 0;
+  auto f = [&](double th, double thd, double w, double out[3]) {
+    double tau = cmd.wheelEnable ? A_MOT * (cmd.wheelVolt - KT * w) : 0.0;
+    double fr = TAU_F * std::tanh(thd / 0.01);
+    double thdd = (MGL * std::sin(th) - ML * u * std::cos(th) - tau - fr) / JP;
+    out[0] = thd; out[1] = thdd; out[2] = tau / IW - thdd;
+  };
+  double k1[3], k2[3], k3[3], k4[3];
+  f(p.th, p.thd, p.w, k1);
+  f(p.th + DT / 2 * k1[0], p.thd + DT / 2 * k1[1], p.w + DT / 2 * k1[2], k2);
+  f(p.th + DT / 2 * k2[0], p.thd + DT / 2 * k2[1], p.w + DT / 2 * k2[2], k3);
+  f(p.th + DT * k3[0], p.thd + DT * k3[1], p.w + DT * k3[2], k4);
+  p.th += DT / 6 * (k1[0] + 2 * k2[0] + 2 * k3[0] + k4[0]);
+  p.thd += DT / 6 * (k1[1] + 2 * k2[1] + 2 * k3[1] + k4[1]);
+  p.w += DT / 6 * (k1[2] + 2 * k2[2] + 2 * k3[2] + k4[2]);
+  p.xd += u * DT; p.x += p.xd * DT;
+}
+
+struct AutoRun {
+  double tDampDone = -1, tSwing = -1, tBalance = -1, xMax = 0;
+  int inits = 0, homes = 0;
+  State end = State::SAFE;
+};
+
+// Whole hands-free chain: the pendulum is released at offset th0 from straight
+// down (it swings), AutoStart runs INIT / HOME / DAMP / SWING by itself.
+static AutoRun simAuto(Mode m, double offDeg, bool cart, double tEnd, bool focReady, bool homed) {
+  Controller c;
+  AutoStart a;
+  Plant p{M_PI + offDeg * M_PI / 180};
+  Measurement z;
+  z.zeroValid = true; z.focReady = focReady; z.cartPresent = cart; z.homed = homed; z.limitOk = true;
+  z.pivotOk = true; z.wheelOk = true;
+  const char* why;
+  { Measurement hang = z; hang.theta = M_PI; c.setMode(m, hang, &why); }
+  a.go();
+  AutoRun r;
+  Command cmd;
+  double prev = std::remainder(p.th, 2 * M_PI), rate = 0;
+  int homeTicks = -1;
+  for (double t = 0, tn = 0; t < tEnd; t += DT) {
+    if (t >= tn - 1e-12) {
+      double meas = std::round(std::remainder(p.th, 2 * M_PI) / Q) * Q;
+      double raw = (meas - prev) / TS;
+      if (raw > M_PI / TS) raw -= 2 * M_PI / TS;
+      if (raw < -M_PI / TS) raw += 2 * M_PI / TS;
+      rate += 0.3 * (raw - rate);
+      prev = meas;
+      z.theta = meas; z.thetaDot = rate; z.x = p.x; z.xDot = p.xd; z.omega = p.w;
+      if (homeTicks >= 0 && --homeTicks < 0) {  // pretend homing took 1 s and left x = 0
+        z.homed = true; p.x = 0; p.xd = 0;
+        c.request(Request::HOME_DONE, z, &why);
+      }
+      State before = c.state();
+      AutoAction act = a.update(c, z, TS);
+      if (act == AutoAction::DO_INIT) { z.focReady = true; ++r.inits; }
+      if (act == AutoAction::DO_HOME) { homeTicks = 500; ++r.homes; }
+      cmd = (c.state() == State::HOMING) ? Command() : c.step(z);
+      if (before == State::DAMPING && c.state() == State::SAFE) r.tDampDone = t;
+      if (act == AutoAction::STARTED) r.tSwing = t;
+      if (before == State::SWINGUP && c.state() == State::BALANCE) r.tBalance = t;
+      tn += TS;
+    }
+    plantStep(p, cmd, cart);
+    r.xMax = std::fmax(r.xMax, std::fabs(p.x));
+  }
+  r.end = c.state();
+  return r;
+}
+
 static int fails = 0;
 static void check(bool ok, const char* name) {
   std::printf("%s  %s\n", ok ? "PASS" : "FAIL", name);
@@ -141,6 +215,56 @@ int main() {
     c.step(z);
     check(c.state() == State::FAULT, "open limit switch trips a fault");
     check(!c.setMode(Mode::A_WHEEL, z, &why), "mode change refused in FAULT");
+  }
+  {  // gesture UI
+    GestureUi ui;
+    Measurement z;
+    z.zeroValid = z.pivotOk = true;
+    auto hold = [&](double offDeg, double secs) {
+      UiAction got = UiAction::NONE;
+      z.theta = M_PI + offDeg * M_PI / 180; z.thetaDot = 0;
+      for (double t = 0; t < secs; t += 0.002) {
+        UiAction a = ui.update(z, State::SAFE, 0.002f);
+        if (a != UiAction::NONE) got = a;
+      }
+      return got;
+    };
+    check(hold(-40, 1.5) == UiAction::NONE, "gesture ignored until the arm has been seen at the bottom");
+    hold(0, 0.1);
+    check(hold(-40, 0.5) == UiAction::NONE, "gesture needs the full hold time");
+    hold(0, 0.1);
+    check(hold(-40, 1.2) == UiAction::NEXT_MODE, "bob held on the +X side = NEXT_MODE");
+    check(hold(-40, 2.0) == UiAction::NONE, "one action per gesture");
+    hold(0, 0.1);
+    check(hold(+40, 1.2) == UiAction::GO, "bob held on the -X side = GO");
+    hold(0, 0.1);
+    check(hold(+90, 2.0) == UiAction::NONE, "beyond 70 deg is not a gesture");
+    hold(0, 0.1);
+    z.theta = M_PI - 0.7; z.thetaDot = 0;
+    bool none = true;
+    for (int i = 0; i < 1000; ++i) none &= ui.update(z, State::BALANCE, 0.002f) == UiAction::NONE;
+    check(none, "gestures ignored while running");
+    check(nextMode(Mode::A_WHEEL, true) == Mode::B_CART && nextMode(Mode::C_BOTH, true) == Mode::A_WHEEL &&
+              nextMode(Mode::A_WHEEL, false) == Mode::A_WHEEL, "mode cycle A->B->C->A, A only without rail");
+  }
+  {
+    AutoRun r = simAuto(Mode::B_CART, 50, true, 20.0, false, false);
+    std::printf("  B hands-free from a 50 deg release: homes %d, damped %.2f s, swing %.2f s, balance %.2f s, |x|max %.0f mm, end %s\n",
+                r.homes, r.tDampDone, r.tSwing, r.tBalance, r.xMax * 1e3, stateName(r.end));
+    check(r.homes == 1 && r.tDampDone > 0 && r.tDampDone < 8 && r.tBalance > 0 && r.end == State::BALANCE && r.xMax < 0.14,
+          "mode B: GO -> HOME -> damp -> swing-up -> balance, no laptop");
+  }
+  {
+    AutoRun r = simAuto(Mode::A_WHEEL, -50, false, 25.0, false, false);
+    std::printf("  A hands-free from a 50 deg release: inits %d, damped %.2f s, swing %.2f s, balance %.2f s, end %s\n",
+                r.inits, r.tDampDone, r.tSwing, r.tBalance, stateName(r.end));
+    check(r.inits == 1 && r.tDampDone > 0 && r.tBalance > 0 && r.end == State::BALANCE,
+          "mode A: GO -> INIT -> wheel damps -> swing-up -> balance");
+  }
+  {
+    AutoRun r = simAuto(Mode::C_BOTH, 50, true, 20.0, true, true);
+    std::printf("  C hands-free (already homed): damped %.2f s, balance %.2f s, end %s\n", r.tDampDone, r.tBalance, stateName(r.end));
+    check(r.homes == 0 && r.tBalance > 0 && r.end == State::BALANCE, "mode C: no re-home when already homed");
   }
   std::printf(fails ? "\n%d FAILED\n" : "\nall passed\n", fails);
   return fails ? 1 : 0;

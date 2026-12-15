@@ -11,6 +11,7 @@
 // Wiring: 01_Docs/Wiring_Guide.md and 01_Docs/Rail_Interface.md.
 #include <Arduino.h>
 #include <FastAccelStepper.h>
+#include <NeoPixelBus.h>
 #include <Preferences.h>
 #include <SimpleFOC.h>
 #include <Wire.h>
@@ -24,7 +25,7 @@ constexpr int kPivotSda = 23, kPivotScl = 5;   // Encoder_1: pivot AS5600
 constexpr int kStep = 17;                      // expansion port 1, TX1
 constexpr int kDir = 16;                       // expansion port 1, RX1
 constexpr int kLimit = 15;                     // expansion port 2; two NC switches in series to GND
-constexpr int kLed = 4;                        // expansion port 2; WS2812B bar (not driven here)
+constexpr int kLed = 4;                        // expansion port 2; WS2812B bar, DIN end at +X
 }  // namespace pins
 
 namespace hw {
@@ -38,6 +39,10 @@ constexpr float kHardLimit = 0.155f;           // switch trip point, m from cent
 constexpr uint32_t kControlUs = 2000;          // 500 Hz
 constexpr uint32_t kTelemetryMs = 50;
 constexpr float kRateAlpha = 0.3f;
+constexpr uint32_t kI2cHz = 400000;            // AS5600 does 1 MHz; drop to 100000 if the 50 cm wheel lead errors
+constexpr int kLedCount = 5;
+constexpr uint8_t kLedMax = 70;                // of 255: keeps 5 LEDs well under the 3.3 V regulator budget
+constexpr uint32_t kLedMs = 33;                // 30 fps
 }  // namespace hw
 
 TwoWire wheelBus(0);
@@ -48,10 +53,14 @@ BLDCDriver3PWM wheelDriver(pins::kWheelPwmA, pins::kWheelPwmB, pins::kWheelPwmC,
 FastAccelStepperEngine engine;
 FastAccelStepper* cart = nullptr;
 Preferences prefs;
+// I2S1 + DMA: does not block the CPU and does not touch the RMT (stepper) or MCPWM (wheel).
+NeoPixelBus<NeoGrbFeature, NeoEsp32I2s1Ws2812xMethod> strip(hw::kLedCount, pins::kLed);
 
 mc::Controller ctl;
 mc::Measurement z;
 mc::Command cmd;
+mc::GestureUi ui;
+mc::AutoStart autoStart;
 
 struct Settings {
   float pivotZeroDeg = 0.0f;
@@ -61,6 +70,10 @@ struct Settings {
   bool cartDirHighUp = true;
   bool railFitted = true;
   uint8_t mode = 0;
+  bool gestures = true;     // pendulum-as-button UI
+  bool demoLoop = false;    // restart by itself after a fall
+  float focZero = NOT_SET;  // stored wheel alignment: skips the INIT wiggle at power-up
+  int8_t focDir = 0;        // 0 = unknown
 } cfg;
 
 bool focReady = false;
@@ -84,6 +97,10 @@ void loadSettings() {
   cfg.cartDirHighUp = prefs.getBool("sX", true);
   cfg.railFitted = prefs.getBool("rail", true);
   cfg.mode = prefs.getUChar("mode", 0);
+  cfg.gestures = prefs.getBool("ui", true);
+  cfg.demoLoop = prefs.getBool("loop", false);
+  cfg.focZero = prefs.getFloat("fZero", NOT_SET);
+  cfg.focDir = prefs.getChar("fDir", 0);
   prefs.end();
 }
 
@@ -96,17 +113,23 @@ void saveSettings() {
   prefs.putBool("sX", cfg.cartDirHighUp);
   prefs.putBool("rail", cfg.railFitted);
   prefs.putUChar("mode", static_cast<uint8_t>(ctl.mode()));
+  prefs.putBool("ui", cfg.gestures);
+  prefs.putBool("loop", cfg.demoLoop);
+  prefs.putFloat("fZero", cfg.focZero);
+  prefs.putChar("fDir", cfg.focDir);
   prefs.end();
 }
 
 // ------------------------------------------------------------------ sensors
-bool readAs5600(TwoWire& bus, float& deg) {
+bool readAs5600(TwoWire& bus, float& deg, bool checkMagnet) {
   uint8_t status = 0, d[2] = {};
-  bus.beginTransmission(hw::kAs5600);
-  bus.write(0x0B);
-  if (bus.endTransmission(false) != 0 || bus.requestFrom(hw::kAs5600, (uint8_t)1) != 1) return false;
-  status = bus.read();
-  if ((status & 0x20) == 0) return false;  // magnet not detected
+  if (checkMagnet) {  // every 25th read: halves the bus time per sample
+    bus.beginTransmission(hw::kAs5600);
+    bus.write(0x0B);
+    if (bus.endTransmission(false) != 0 || bus.requestFrom(hw::kAs5600, (uint8_t)1) != 1) return false;
+    status = bus.read();
+    if ((status & 0x20) == 0) return false;  // magnet not detected
+  }
   bus.beginTransmission(hw::kAs5600);
   bus.write(0x0C);
   if (bus.endTransmission(false) != 0 || bus.requestFrom(hw::kAs5600, (uint8_t)2) != 2) return false;
@@ -117,8 +140,13 @@ bool readAs5600(TwoWire& bus, float& deg) {
 }
 
 void sense(float dt) {
+  static uint8_t n = 0;
+  static bool magnetOk = false;
   float deg;
-  z.pivotOk = readAs5600(pivotBus, deg);
+  const bool check = n++ % 25 == 0;
+  bool ok = readAs5600(pivotBus, deg, check);
+  if (check) magnetOk = ok;
+  z.pivotOk = ok && magnetOk;
   if (z.pivotOk) {
     pivotRawDeg = deg;
     const float theta = mc::wrapPi(cfg.pivotSign * (deg - cfg.pivotZeroDeg) * DEG_TO_RAD);
@@ -184,6 +212,29 @@ void allStop() {
   cartStop();
 }
 
+// ------------------------------------------------------------------ wheel INIT
+// forceAlign: wiggle the wheel to find the electrical zero and store it.
+// Otherwise a stored alignment is reused (no motion at power-up).
+bool wheelInit(bool forceAlign) {
+  if (forceAlign || cfg.focDir == 0 || cfg.focZero == NOT_SET) {
+    wheel.zero_electric_angle = NOT_SET;
+    wheel.sensor_direction = Direction::UNKNOWN;
+  } else {
+    wheel.zero_electric_angle = cfg.focZero;
+    wheel.sensor_direction = cfg.focDir > 0 ? Direction::CW : Direction::CCW;
+  }
+  wheel.enable();
+  focReady = wheel.initFOC() != 0;
+  wheel.disable();
+  wheelEnabled = false;
+  if (focReady) {
+    cfg.focZero = wheel.zero_electric_angle;
+    cfg.focDir = wheel.sensor_direction == Direction::CW ? 1 : -1;
+    saveSettings();
+  }
+  return focReady;
+}
+
 // ------------------------------------------------------------------ homing
 void homeTick() {
   if (ctl.state() != mc::State::HOMING || !cart) return;
@@ -220,10 +271,10 @@ void homeTick() {
   }
 }
 
-void startHome() {
+void startHome(bool alreadyRequested = false) {
   const char* why;
   z.homed = false;
-  if (!ctl.request(mc::Request::HOME_START, z, &why)) {
+  if (!alreadyRequested && !ctl.request(mc::Request::HOME_START, z, &why)) {
     Serial.printf("HOME rejected: %s\n", why);
     return;
   }
@@ -260,7 +311,12 @@ void help() {
       "  JOG mm       move the cart (READY only): +mm must go towards the motor end\n"
       "  PULSE V      0.2 s wheel pulse at hanging: theta change must be negative for V>0\n"
       "  SIGNP / SIGNW / SIGNX   flip pivot / wheel / cart direction*\n"
-      "  TEL 0|1      telemetry lines on/off; STATUS one line");
+      "  TEL 0|1      telemetry lines on/off; STATUS one line\n"
+      "  UI 0|1       pendulum gestures on/off*  (hold the arm 20-70 deg out for 1 s:\n"
+      "               bob on the +X side = next mode, on the -X side = GO)\n"
+      "  GO           what the GO gesture does: INIT/HOME if needed, damp, swing up\n"
+      "  LOOP 0|1     demo loop: after a fall, damp and swing up again (max 5 tries)*\n"
+      "  DAMP         bring a swinging pendulum to rest");
 }
 
 void handle(String c) {
@@ -289,11 +345,8 @@ void handle(String c) {
       Serial.println("INIT rejected: STOP first.");
       return;
     }
-    wheel.enable();
-    focReady = wheel.initFOC() != 0;
-    wheel.disable();
-    wheelEnabled = false;
-    Serial.println(focReady ? "INIT ok, wheel off." : "INIT failed.");
+    autoStart.cancel();
+    Serial.println(wheelInit(true) ? "INIT ok (alignment stored), wheel off." : "INIT failed.");
   } else if (c == "ZERO") {
     if (!z.pivotOk) {
       Serial.println("ZERO rejected: pivot encoder not readable.");
@@ -317,6 +370,7 @@ void handle(String c) {
     }
   } else if (c == "STOP") {
     ctl.request(mc::Request::STOP, z, &why);
+    autoStart.cancel();
     homeStep = HomeStep::IDLE;
     allStop();
     Serial.println("Stopped.");
@@ -369,6 +423,20 @@ void handle(String c) {
       z.homed = false;
       Serial.println("Cart direction flipped; HOME again.");
     }
+  } else if (c.startsWith("UI ")) {
+    cfg.gestures = c.substring(3).toInt() != 0;
+    saveSettings();
+    Serial.printf("Gestures %s.\n", cfg.gestures ? "on" : "off");
+  } else if (c.startsWith("LOOP ")) {
+    cfg.demoLoop = c.substring(5).toInt() != 0;
+    autoStart.loop = cfg.demoLoop;
+    saveSettings();
+    Serial.printf("Demo loop %s.\n", cfg.demoLoop ? "on" : "off");
+  } else if (c == "GO") {
+    autoStart.go();
+    Serial.println("GO: hands off.");
+  } else if (c == "DAMP") {
+    Serial.println(ctl.request(mc::Request::DAMP, z, &why) ? "Damping." : why);
   } else if (c.startsWith("TEL ")) {
     telemetry = c.substring(4).toInt() != 0;
   } else if (c.length()) {
@@ -388,6 +456,103 @@ void readSerial() {
   }
 }
 
+// ------------------------------------------------------------------ status bar
+// Five LEDs, index 0 at +X. One colour per mode, the pattern says the state.
+RgbColor modeColour(mc::Mode m) {
+  switch (m) {
+    case mc::Mode::A_WHEEL: return RgbColor(0, 170, 255);  // cyan
+    case mc::Mode::B_CART: return RgbColor(255, 110, 0);   // amber
+    default: return RgbColor(190, 0, 255);                 // violet
+  }
+}
+
+RgbColor scale(RgbColor c, float k) {
+  k = constrain(k, 0.0f, 1.0f) * hw::kLedMax / 255.0f;
+  return RgbColor(c.R * k, c.G * k, c.B * k);
+}
+
+void fillTo(RgbColor c, float level) {  // bar graph, 0..1 lights 0..5 LEDs (last one partly)
+  for (int i = 0; i < hw::kLedCount; ++i) strip.SetPixelColor(i, scale(c, level * hw::kLedCount - i));
+}
+
+void renderLeds() {
+  static uint32_t last = 0;
+  const uint32_t ms = millis();
+  if (ms - last < hw::kLedMs) return;
+  last = ms;
+  const float t = ms * 1e-3f;
+  const RgbColor mc_ = modeColour(ctl.mode());
+  strip.ClearTo(RgbColor(0));
+  const mc::State s = ctl.state();
+  if (s == mc::State::FAULT && !autoStart.busy()) {
+    const bool on = fmodf(t, 0.5f) < 0.25f;
+    for (int i = 0; i < hw::kLedCount; ++i) strip.SetPixelColor(i, scale(RgbColor(255, 0, 0), on ? 1.0f : 0.1f));
+  } else if (!cfg.zeroValid) {  // needs set-up over USB
+    strip.SetPixelColor(2, scale(RgbColor(255, 255, 255), fmodf(t, 1.0f) < 0.5f ? 0.6f : 0.0f));
+  } else if (ui.side() != 0) {  // gesture being held: fill up towards the trigger
+    const RgbColor c = ui.side() > 0 ? modeColour(mc::nextMode(ctl.mode(), z.cartPresent)) : RgbColor(0, 255, 60);
+    fillTo(c, ui.progress());
+  } else if (s == mc::State::HOMING) {  // scanner
+    const float p = (sinf(t * 4.0f) * 0.5f + 0.5f) * (hw::kLedCount - 1);
+    for (int i = 0; i < hw::kLedCount; ++i) strip.SetPixelColor(i, scale(mc_, 1.0f - fabsf(i - p)));
+  } else if (s == mc::State::DAMPING || autoStart.busy()) {  // hands off: running dots
+    const int k = static_cast<int>(t * 8.0f) % hw::kLedCount;
+    strip.SetPixelColor(k, scale(RgbColor(255, 255, 255), 0.8f));
+    strip.SetPixelColor(hw::kLedCount - 1 - k, scale(mc_, 0.8f));
+  } else if (s == mc::State::SWINGUP) {  // energy meter: full bar = enough to reach the top
+    fillTo(mc_, 1.0f + ctl.energy(z) / (2.0f * ctl.limits.mgl));
+  } else if (s == mc::State::BALANCE) {  // spirit level: the light leans the way the arm leans
+    const float p = 2.0f - constrain(z.theta / (4.0f * DEG_TO_RAD), -1.0f, 1.0f) * 2.0f;
+    for (int i = 0; i < hw::kLedCount; ++i) strip.SetPixelColor(i, scale(mc_, 1.0f - 0.8f * fabsf(i - p)));
+  } else {  // idle: slow breathing in the mode colour
+    const float b = 0.15f + 0.45f * (0.5f - 0.5f * cosf(t * 2.0f));
+    for (int i = 0; i < hw::kLedCount; ++i) strip.SetPixelColor(i, scale(mc_, b));
+  }
+  strip.Show();
+}
+
+// ------------------------------------------------------------------ hands-free UI
+void runUi(float dt) {
+  if (cfg.gestures) {
+    switch (ui.update(z, ctl.state(), dt)) {
+      case mc::UiAction::NEXT_MODE: {
+        const char* why;
+        const mc::Mode m = mc::nextMode(ctl.mode(), z.cartPresent);
+        mc::Measurement hang = z;  // the arm is held out on purpose: judge "still" only
+        hang.theta = PI;
+        if (ctl.state() == mc::State::FAULT) ctl.request(mc::Request::CLEAR, z, &why);
+        if (ctl.setMode(m, hang, &why)) {
+          saveSettings();
+          Serial.printf("Gesture: mode %s.\n", mc::modeName(m));
+        }
+        break;
+      }
+      case mc::UiAction::GO:
+        autoStart.go();
+        Serial.println("Gesture: GO, hands off.");
+        break;
+      default:
+        break;
+    }
+  }
+  switch (autoStart.update(ctl, z, dt)) {
+    case mc::AutoAction::DO_INIT:
+      Serial.println(wheelInit(false) ? "Auto: wheel ready." : "Auto: wheel INIT failed.");
+      break;
+    case mc::AutoAction::DO_HOME:
+      startHome(true);  // AutoStart has already moved the controller to HOMING
+      break;
+    case mc::AutoAction::STARTED:
+      Serial.printf("Auto: swing-up, mode %s.\n", mc::modeName(ctl.mode()));
+      break;
+    case mc::AutoAction::GAVE_UP:
+      Serial.printf("Auto: stopped (%s).\n", ctl.fault());
+      break;
+    default:
+      break;
+  }
+}
+
 // ------------------------------------------------------------------ main
 void setup() {
   pinMode(pins::kWheelEnable, OUTPUT);
@@ -397,8 +562,13 @@ void setup() {
   delay(500);
   loadSettings();
 
-  wheelBus.begin(pins::kWheelSda, pins::kWheelScl, 100000);
-  pivotBus.begin(pins::kPivotSda, pins::kPivotScl, 100000);
+  strip.Begin();
+  strip.ClearTo(RgbColor(0));
+  strip.Show();
+  autoStart.loop = cfg.demoLoop;
+
+  wheelBus.begin(pins::kWheelSda, pins::kWheelScl, hw::kI2cHz);
+  pivotBus.begin(pins::kPivotSda, pins::kPivotScl, hw::kI2cHz);
   wheelSensor.init(&wheelBus);
   wheel.linkSensor(&wheelSensor);
   wheelDriver.voltage_power_supply = hw::kSupplyVoltage;
@@ -413,6 +583,7 @@ void setup() {
   wheel.LPF_velocity.Tf = 0.01f;
   wheel.init();
   wheel.disable();
+  if (cfg.focDir != 0) wheelInit(false);  // stored alignment: no motion, wheel ready at once
 
   engine.init();
 #if defined(SUPPORT_SELECT_DRIVER_TYPE)
@@ -448,6 +619,7 @@ void loop() {
     lastControlUs = now;
     sense(dt);
     homeTick();
+    runUi(dt);
     const mc::State before = ctl.state();
     if (before != mc::State::HOMING) {
       cmd = ctl.step(z);
@@ -464,6 +636,7 @@ void loop() {
     }
   }
 
+  renderLeds();
   if (telemetry && millis() - lastTelemetryMs >= hw::kTelemetryMs) {
     lastTelemetryMs = millis();
     Serial.printf("T,%lu,%s,%s,%.2f,%.1f,%.1f,%.3f,%.1f,%.2f,%.2f\n", millis(), mc::modeName(ctl.mode()),
