@@ -22,7 +22,7 @@ import pendulum_sizing as ps
 DEG = ps.DEG
 
 
-def run(d: ps.Design, Umax: float, catch_deg=20.0, t_max=12.0, dt=2e-4, energy_margin=1.02):
+def run(d: ps.Design, Umax: float, catch_deg=20.0, t_max=12.0, dt=2e-4, energy_margin=1.02, trace=None):
     d = replace(d, U_limit=Umax)
     kp, kd, kw = ps.place_poles(d, (2.0, 1.5, 0.3))
     th, thd, w = math.pi - 0.02, 0.0, 0.0
@@ -64,6 +64,8 @@ def run(d: ps.Design, Umax: float, catch_deg=20.0, t_max=12.0, dt=2e-4, energy_m
                 west += aw * (w - west)
                 U = max(-Umax, min(Umax, kp * meas + kd * rate + kw * west))
             t_next += Ts
+            if trace is not None:
+                trace.append((t, th, 0.0, w))
 
         def f(th_, thd_, w_):
             tau = d.a * (U - d.Kt * w_)

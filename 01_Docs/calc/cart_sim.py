@@ -118,7 +118,8 @@ class Result:
     x_end: float
 
 
-def simulate(mode: str, a_swing=6.0, start_deg=180.0, push_at=None, push_dps=0.0, t_max=8.0, dt=2e-4):
+def simulate(mode: str, a_swing=6.0, start_deg=180.0, push_at=None, push_dps=0.0, t_max=8.0, dt=2e-4, trace=None):
+    """trace: 传一个 list 进来，每个控制周期追加 (t, θ, x, 飞轮相对角速度)，给动画用。"""
     K, _ = gains(mode)
     th, thd, x, xd, w = (start_deg * DEG - 1e-3), 0.0, 0.0, 0.0, 0.0
     phase = "pump" if abs(start_deg) > 25 else "balance"
@@ -158,6 +159,8 @@ def simulate(mode: str, a_swing=6.0, start_deg=180.0, push_at=None, push_dps=0.0
             if (xd >= V_MAX and u > 0) or (xd <= -V_MAX and u < 0):
                 u = 0.0
             t_next += TS
+            if trace is not None:
+                trace.append((t, th, x, w))
 
         def f(s_):
             th_, thd_, w_ = s_

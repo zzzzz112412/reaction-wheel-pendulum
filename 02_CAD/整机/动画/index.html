@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MOMENTUM 三模式 3D 动画</title>
+<meta name="claude:search" content="Interactive 3D model of a reaction-wheel inverted pendulum on a belt-driven rail, rendered from the real CAD assembly. Pick mode A (flywheel only), B (cart only) or C (both) and watch the pendulum swing up and balance from simulation data; orbit, zoom, pause and scrub the timeline. Dark studio look with black parts and a brass flywheel ring.">
+<style>
+:root{color-scheme:dark;--bg:#0d0f12;--ink:#e8e6e1;--mute:#8d939c;--A:#00aaff;--B:#ff6e00;--C:#be00ff;--line:#262b33}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,"PingFang SC","Microsoft YaHei",sans-serif;overflow:hidden}
+#v{position:fixed;inset:0}
+header{position:fixed;left:0;right:0;top:0;padding:14px 16px;pointer-events:none;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1{margin:0;font-size:clamp(20px,3.4vw,32px);line-height:1.1;letter-spacing:.04em}
+#desc{color:var(--mute);max-width:46ch;margin-top:4px}
+.read{display:flex;gap:18px;font-variant-numeric:tabular-nums}
+.read div{font-size:12px;color:var(--mute)}.read b{display:block;font-size:22px;color:var(--ink);font-weight:600}
+footer{position:fixed;left:0;right:0;bottom:0;padding:12px 16px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;background:linear-gradient(transparent,#0d0f12cc 40%)}
+button{font:inherit;min-height:44px;min-width:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:#161a20;color:var(--ink);cursor:pointer}
+button.on{color:#000;font-weight:700}
+#mA.on{background:var(--A);border-color:var(--A)}#mB.on{background:var(--B);border-color:var(--B)}#mC.on{background:var(--C);border-color:var(--C);color:#fff}
+button:focus-visible,input:focus-visible{outline:2px solid #fff;outline-offset:2px}
+input[type=range]{flex:1 1 200px;height:44px;accent-color:#c8963c}
+#load{position:fixed;inset:0;display:grid;place-items:center;color:var(--mute)}
+.hint{font-size:12px;color:var(--mute);width:100%}
+</style></head><body>
+<canvas id="v"></canvas>
+<div id="load">正在加载模型…</div>
+<header>
+<div><h1 id="ttl">模式 A：只用飞轮</h1><div id="desc"></div></div>
+<div class="read"><div>摆角<b id="rth">180°</b></div><div>小车<b id="rx">0 mm</b></div><div>时间<b id="rt">0.0 s</b></div></div>
+</header>
+<footer>
+<button id="mA" class="on">A 飞轮</button><button id="mB">B 小车</button><button id="mC">C 一起</button>
+<button id="pp">暂停</button><button id="sp">0.5×</button>
+<input id="tl" type="range" min="0" max="1" step="0.001" value="0" aria-label="时间">
+<button id="cam">换视角</button>
+<div class="hint">拖动转视角，滚轮/双指缩放。运动数据来自仓库里的仿真（cart_sim.py / swingup_sim.py），模型是真实 CAD 总装。</div>
+</footer>
+<script src="app.js"></script></body></html>

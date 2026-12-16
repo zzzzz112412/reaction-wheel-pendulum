@@ -28,6 +28,12 @@ P = dict(
 )
 
 
+# 小一号的飞轮（12-16）：外径 Ø100，径向尺寸按 100/120 缩小，轮毂、M2 长孔、厚度不变。
+# 动力学对比见 01_Docs/calc/flywheel_size_results.md。和 Ø120 同一个轮毂接口，3 颗 M2 就能互换。
+P100 = dict(P, R_OUT=50.0, RIM_RI=42.5, BEZ_RI=35.0, RING_RI=41.7, RING_RO=48.75, BOLT_R=45.8,
+            SPOKE_W_HUB=5.5, SPOKE_W_RIM=3.6)
+
+
 def _ring(ri, ro, z0, z1):
     return rev_z([(ri, z0), (ro, z0), (ro, z1), (ri, z1)])
 
@@ -88,10 +94,11 @@ def body(p=P):
     for k in range(72):
         ang = 5 * k
         if ang % 60 == 0:
-            t = tri_prism(0, 0, 3.2, 0.25, False, F - 0.6, F + 1).rotate((0, 0, 0), (0, 0, 1), -90).translate((46.9, 0, 0))
+            t = tri_prism(0, 0, 3.2, 0.25, False, F - 0.6, F + 1).rotate((0, 0, 0), (0, 0, 1), -90).translate((p["RING_RI"] - 3.1, 0, 0))
         else:
-            r0 = 45.4 if ang % 15 == 0 else 46.8
-            t = box(r0, 48.8, -0.35, 0.35, F - 0.6, F + 1)
+            ro = p["RING_RI"] - 1.2
+            r0 = ro - 3.4 if ang % 15 == 0 else ro - 2.0
+            t = box(r0, ro, -0.35, 0.35, F - 0.6, F + 1)
         b = b.cut(t.rotate((0, 0, 0), (0, 0, 1), ang))
     # 轮毂：3 × M2 + 沉孔、中心孔、电机侧让位
     # 径向长孔：孔圆直径 Ø11.2 … Ø14.4 都能装（V2 实装过的是 Ø12.4），不用量转子

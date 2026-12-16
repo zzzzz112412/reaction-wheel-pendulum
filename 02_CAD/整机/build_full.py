@@ -47,8 +47,11 @@ def add(name, shape, group, mat):
 def build():
     # ---------------- 摆（转动件）
     fw_place = lambda s: s.translate((0, C.L_ARM, C.Z_ROTOR_TOP))
-    add("飞轮", fw_place(FW.body()), "rot", "resin")
-    add("黄铜环", fw_place(FW.metal_ring()), "rot", "brass")
+    # 默认飞轮 Ø100（Design_Review 第 8 节）；FLYWHEEL=120 环境变量切回 Ø120
+    fwp = FW.P if os.environ.get("FLYWHEEL") == "120" else FW.P100
+    FW.P = fwp  # build_v4.hardware() 按 FW.P 放飞轮螺栓
+    add("飞轮", fw_place(FW.body(fwp)), "rot", "resin")
+    add("黄铜环", fw_place(FW.metal_ring(fwp)), "rot", "brass")
     add("摆臂", PV.arm_v4(), "rot", "resin")
     add("走线槽盖", PV.arm_cover(), "rot", "resin")
     hw = BV.hardware()
