@@ -1,0 +1,69 @@
+"""更小的飞轮 + 更温和的起摆（12-16 第二轮）：Ø90 / Ø85 / Ø80 / Ø70。
+思路：平衡时电压上限从 6 V 提到 12 V（只在被推的一瞬间用到，平时 < 2 V），
+起摆时只用 5–7 V 去“荡”，多荡几次，看起来有过程，飞轮转速也低。
+运行：python flywheel_small_study.py → 写 flywheel_small_results.md"""
+from dataclasses import replace
+from pathlib import Path
+import pendulum_sizing as ps
+import swingup_sim as su
+from flywheel_size_study import fw, ROTOR_I
+
+SIZES = (100, 90, 85, 80, 70)
+ETAS = (1.0, 0.7, 0.5)
+PUMPS = (5.0, 6.0, 6.5, 7.0)
+U_BAL = 12.0
+
+
+def design(D):
+    m, I = fw(D)
+    return replace(ps.V3, name=f"Ø{D}", m_wheel=m, I_w=I + ROTOR_I, tau_f=0.0015), m, I
+
+
+def main():
+    out = ["# 更小飞轮 + 温和起摆（自动生成）", "",
+           f"由 `flywheel_small_study.py` 生成。平衡电压上限 {U_BAL:.0f} V，起摆电压 = 表头。电机 2208（R = 8.25 Ω, KV100），"
+           "摩擦 1.5 mN·m。η = 电机实际扭矩 / 名义扭矩。格子里是从静止下垂到接住的时间（30 s 内没接住 = 失败）。", ""]
+    hdr = "| 飞轮 | 质量 | 可救角 12 V η=1 / 0.5 | " + " | ".join(f"起摆 {p:g} V η={e:g}" for p in PUMPS for e in ETAS) + " |"
+    out += [hdr, "|" + "---|" * (3 + len(PUMPS) * len(ETAS))]
+    gains = {}
+    for D in SIZES:
+        d, m, I = design(D)
+        mr = []
+        for eta in (1.0, 0.5):
+            de = replace(d, torque_eff=eta, U_limit=U_BAL)
+            mr.append(ps.max_recoverable(de, ps.Ctrl(*ps.place_poles(de, (2.0, 1.5, 0.3)), hz=500, rate_source="enc")))
+        cells = []
+        for p in PUMPS:
+            for eta in ETAS:
+                r = su.run(replace(d, torque_eff=eta), U_BAL, pump_volt=p)
+                cells.append(f"{r['t_catch']:.1f} s" if r["ok"] and r["t_catch"] is not None else "失败")
+        out.append(f"| Ø{D} | {m*1000:.0f} g | {mr[0]:.1f}° / {mr[1]:.1f}° | " + " | ".join(cells) + " |")
+        gains[D] = (ps.place_poles(replace(d, U_limit=U_BAL), (2.0, 1.5, 0.3)), d.mgl, d.J_p)
+    out += ["", "## 模式 A 增益（换飞轮时在手机页面填 kA0 / kA1 / kA2）", "",
+            "| 飞轮 | kA（固件，弧度制）= [kθ, kθ̇, kω] | mgl (N·m) | J_p (kg·m²) |", "|---|---|---|---|"]
+    for D, (k, mgl, jp) in gains.items():
+        out.append(f"| Ø{D} | {k[0]*57.29578:.2f}, {k[1]*57.29578:.3f}, {k[2]:.4f} | {mgl:.4f} | {jp:.3e} |")
+    # 模式 B / C：把 cart_sim 的摆参数换成 Ø85 再算 LQR 增益、跑起摆和抗推
+    import cart_sim as cs
+    d, _, _ = design(85)
+    cs.MGL, cs.JP, cs.IW, cs.ML, cs.M_PEND = d.mgl, d.J_p, d.I_w, d.sum_ml, d.m_rot
+    kB, kC = cs.gains("B")[0][0], cs.gains("C")[0]
+    k = gains[85][0]
+    out += ["", "固件写法（MomentumCore.h，弧度制）：", "", "```",
+            f"kA = {{{k[0]*57.29578:.2f}f, {k[1]*57.29578:.3f}f, {k[2]:.4f}f}}",
+            "kB = {" + ", ".join(f"{v:.1f}f" for v in kB) + "}",
+            "kC = {{" + ", ".join(f"{v:.4g}f" for v in kC[0]) + "}, {" + ", ".join(f"{v:.4g}f" for v in kC[1]) + "}}",
+            f"mgl = {d.mgl:.4f}f, jp = {d.J_p:.4e}f", "```", "", "| Ø85 模式 | 起摆接住 | 小车最远 | 抗推 100°/s |", "|---|---|---|---|"]
+    for mode in ("B", "C"):
+        r = cs.simulate(mode)
+        rp = cs.simulate(mode, start_deg=0.0, push_at=2.0, push_dps=100.0, t_max=5.0)
+        out.append(f"| {mode} | {r.t_catch:.1f} s {'OK' if r.ok else r.why} | {r.x_peak*1000:.0f} mm | "
+                   f"{'OK' if rp.ok else rp.why}，最远 {rp.x_peak*1000:.0f} mm |")
+    out += ["", "12 V 堵转电流 12 / 8.25 ≈ 1.45 A，只在被推后的几十毫秒出现；平衡时 < 0.3 A，起摆时 6.5 V 最多 0.8 A。"]
+    txt = "\n".join(out) + "\n"
+    Path(__file__).with_name("flywheel_small_results.md").write_text(txt, encoding="utf-8")
+    print(txt)
+
+
+if __name__ == "__main__":
+    main()

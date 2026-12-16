@@ -33,6 +33,11 @@ P = dict(
 P100 = dict(P, R_OUT=50.0, RIM_RI=42.5, BEZ_RI=35.0, RING_RI=41.7, RING_RO=48.75, BOLT_R=45.8,
             SPOKE_W_HUB=5.5, SPOKE_W_RIM=3.6)
 
+# 再小一号（12-16 第二轮，现在的默认）：Ø85。径向尺寸按 85/120 缩小，轮毂 / M2 长孔 / 厚度不变。
+# 金属环窄到 6 mm，M4 头会出边，所以环上改 6 × M3（底孔 Ø2.5 攻丝）。起摆 / 平衡仿真见 01_Docs/calc/flywheel_small_results.md。
+P85 = dict(P, R_OUT=42.5, RIM_RI=36.1, BEZ_RI=29.75, RING_RI=35.4, RING_RO=41.4, BOLT_R=38.6,
+           BOLT_D_TAP=2.5, BOLT_D_CLR=3.4, SPOKE_W_HUB=5.0, SPOKE_W_RIM=3.3)
+
 
 def _ring(ri, ro, z0, z1):
     return rev_z([(ri, z0), (ro, z0), (ro, z1), (ri, z1)])
@@ -86,8 +91,11 @@ def body(p=P):
         try:
             ch = (window(p, k).extrude(bv + 0.01, taper=-45).translate((0, 0, F - bv)))
             b = b.cut(ch)
-        except Exception as e:
-            print("window bevel skipped", e)
+        except Exception:
+            # 小飞轮（Ø85）上 taper 拉伸会失败：改成两条轮廓放样，效果一样
+            lo = window(p, k).wires().val().translate(cq.Vector(0, 0, F - bv))
+            hi = window(p, k).offset2D(bv).wires().val().translate(cq.Vector(0, 0, F + 0.01))
+            b = b.cut(cq.Workplane("XY").add(cq.Solid.makeLoft([lo, hi], True)))
     # 金属环沉槽（外端面，深 RING_T）
     b = b.cut(_ring(p["RING_RI"] - p["CLR"], p["RING_RO"] + p["CLR"], F - p["RING_T"], F + 1))
     # 刻度：直接刻在金属环内侧的外端面上（深 0.6）。每 5° 一格，每 15° 长格，每 60°（辐条/螺栓）一个三角

@@ -48,15 +48,15 @@ struct Command {
 
 struct Gains {
   // Mode A:  U = kA . [theta, thetaDot, omega]
-  float kA[3] = {65.52f, 6.805f, 0.2121f};
+  float kA[3] = {52.13f, 5.347f, 0.1333f};   // Ø85 flywheel (calc/flywheel_small_study.py)
   // Mode B:  u = -kB . [theta, thetaDot, x, xDot]
-  float kB[4] = {-382.2f, -27.59f, -175.7f, -116.8f};
+  float kB[4] = {-381.9f, -27.5f, -175.7f, -116.8f};
   // Mode C:  [u, U] = -kC . [theta, thetaDot, x, xDot, omega]
-  float kC[2][5] = {{-285.1f, -12.89f, 67.45f, -1.875f, -0.1777f},
-                    {-75.32f, -4.971f, -93.12f, -23.61f, -0.1277f}};
+  float kC[2][5] = {{-287.4f, -14.67f, 46.87f, -18.81f, -0.1856f},
+                    {-86.05f, -6.216f, -95.99f, -32.29f, -0.1141f}};
   // Swing-up
   float swingAccel = 6.0f;     // m/s^2, cart pumping (B, C)
-  float swingVolt = 6.0f;      // V, wheel pumping (A)
+  float swingVolt = 6.5f;      // V, wheel pumping (A): gentle, ~5 pumps, ~3.5 s with the Ø85 wheel
   float centerKp = 40.0f;      // keeps the cart near x = 0 while pumping
   float centerKd = 10.0f;
   float holdKp = 60.0f;        // mode A: cart position hold (if not locked)
@@ -72,7 +72,7 @@ struct Gains {
 };
 
 struct Limits {
-  float wheelVolt = 6.0f;         // |U| max
+  float wheelVolt = 12.0f;        // |U| max (balance peaks only; pumping uses swingVolt)
   float cartAccel = 15.0f;        // |u| max
   float cartSpeed = 1.0f;         // |xDot| max (also set in the stepper driver)
   float cartSoft = 0.140f;        // |x| soft limit
@@ -85,10 +85,10 @@ struct Limits {
   float armRate = 0.61f;          // 35 deg/s
   float hangAngle = 0.087f;       // 5 deg from straight down counts as hanging
   float hangRate = 0.35f;         // 20 deg/s
-  float wheelTrip = 90.0f;        // rad/s
+  float wheelTrip = 120.0f;       // rad/s (12 V no-load ≈ 125; Ø85 needs more speed than Ø120 for the same momentum)
   float pumpEnergyMargin = 1.02f; // pump until E >= margin * E_top (mode A)
-  float mgl = 0.1502f;            // N m       (pendulum_sizing.V3)
-  float jp = 1.806e-3f;           // kg m^2
+  float mgl = 0.1195f;            // N m       (V3 arm + Ø85 flywheel)
+  float jp = 1.431e-3f;           // kg m^2
   float controlPeriod = 0.002f;   // s, step() rate
 };
 

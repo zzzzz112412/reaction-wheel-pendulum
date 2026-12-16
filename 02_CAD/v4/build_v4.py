@@ -62,14 +62,16 @@ def hardware():
     hw["table"] = box(-500, 400, -112, -82, -400, PZF)
     hw["clamp_r"] = V3.clamp_env(CLAMP_X[1]).translate((0, DY_BASE, 0))
     hw["clamp_l"] = V3.clamp_env(CLAMP_X[0]).translate((0, DY_BASE, 0))
-    # M4×8 圆头螺栓（飞轮，ISO 7380：头 Ø7.6 × 2.2）
+    # 飞轮压环螺栓，ISO 7380 圆头：M4 头 Ø7.6 × 2.2（Ø120 / Ø100），M3 头 Ø5.7 × 1.65（Ø85）
     b = None
+    m3 = FW.P["BOLT_D_CLR"] < 4.0
+    hr, hh, s_ = (2.85, 1.65, 2.0) if m3 else (3.8, 2.2, 2.5)
     for k in range(6):
         a = math.radians(60 * k)
         x, y = FW.P["BOLT_R"] * math.cos(a), FW.P["BOLT_R"] * math.sin(a)
-        h = cq.Workplane("XY", origin=(x, y + L_ARM, Z_ROTOR_TOP + FW.P["F"])).sphere(3.8)
-        h = h.intersect(box(x - 4, x + 4, y + L_ARM - 4, y + L_ARM + 4, Z_ROTOR_TOP + FW.P["F"], Z_ROTOR_TOP + FW.P["F"] + 2.2))
-        h = h.cut(cq.Workplane("XY", origin=(x, y + L_ARM, Z_ROTOR_TOP + FW.P["F"] + 0.8)).polygon(6, 2.5 / math.cos(math.pi / 6)).extrude(3))
+        h = cq.Workplane("XY", origin=(x, y + L_ARM, Z_ROTOR_TOP + FW.P["F"])).sphere(hr)
+        h = h.intersect(box(x - 4, x + 4, y + L_ARM - 4, y + L_ARM + 4, Z_ROTOR_TOP + FW.P["F"], Z_ROTOR_TOP + FW.P["F"] + hh))
+        h = h.cut(cq.Workplane("XY", origin=(x, y + L_ARM, Z_ROTOR_TOP + FW.P["F"] + 0.6)).polygon(6, s_ / math.cos(math.pi / 6)).extrude(3))
         b = h if b is None else b.union(h)
     hw["fw_bolts"] = b
     return hw
@@ -90,11 +92,16 @@ def main(quick=False):
     vols["飞轮_v4"] = export(fb, "飞轮_v4")
     export(fm, "飞轮_v4_金属环_参考", step=True)
     cq.exporters.export(FW.metal_ring_2d(), out("DXF", "飞轮_v4_金属环_激光切割.dxf"))
+    for tag, p in (("D100", FW.P100), ("D85", FW.P85)):     # 小号飞轮（同一个轮毂接口）
+        vols[f"飞轮_v4_{tag}"] = export(FW.body(p), f"飞轮_v4_{tag}")
+        export(FW.metal_ring(p), f"飞轮_v4_金属环_参考_{tag}", step=True)
+        cq.exporters.export(FW.metal_ring_2d(p), out("DXF", f"飞轮_v4_{tag}_金属环_激光切割.dxf"))
     arm, cover = PV.arm_v4(), PV.arm_cover()
     vols["摆臂_v4"] = export(arm, "摆臂_v4")
     vols["摆臂_v4_走线槽盖"] = export(cover, "摆臂_v4_走线槽盖")
     seats = {}
-    for d, m in ((16.05, 1), (16.20, 2)):
+    # 16.05 / 16.20 = 树脂（SLA）；16.30 = 普通 FDM（孔会缩 0.1–0.2 mm），三道刻线区分
+    for d, m in ((16.05, 1), (16.20, 2), (16.30, 3)):
         s, info = PV.seat_v4(d, m)
         print("  三角纹（通过壁厚检查 / 总数）:", info)
         seats[d] = s

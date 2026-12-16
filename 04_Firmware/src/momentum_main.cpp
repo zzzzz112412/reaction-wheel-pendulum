@@ -31,7 +31,7 @@ constexpr int kLed = 4;                        // expansion port 2; WS2812B bar,
 
 namespace hw {
 constexpr float kSupplyVoltage = 24.0f;        // 24 V supply (Wiring_Guide 2.1)
-constexpr float kWheelVoltageLimit = 6.0f;
+constexpr float kWheelVoltageLimit = 12.0f;      // hard cap; Limits::wheelVolt (12) and swingVolt (6.5) sit under it
 constexpr float kAlignVoltage = 1.5f;
 constexpr int kPolePairs = 7;
 constexpr uint8_t kAs5600 = 0x36;
