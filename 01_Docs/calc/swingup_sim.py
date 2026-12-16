@@ -22,7 +22,9 @@ import pendulum_sizing as ps
 DEG = ps.DEG
 
 
-def run(d: ps.Design, Umax: float, catch_deg=20.0, t_max=12.0, dt=2e-4, energy_margin=1.02, trace=None):
+def run(d: ps.Design, Umax: float, catch_deg=20.0, t_max=30.0, dt=2e-4, energy_margin=1.02, trace=None, pump_volt=None):
+    """pump_volt：起摆时用的电压（默认 = Umax）。小一点 = 每次踹得轻、多荡几次，飞轮转速也更低。"""
+    Upump = Umax if pump_volt is None else pump_volt
     d = replace(d, U_limit=Umax)
     kp, kd, kw = ps.place_poles(d, (2.0, 1.5, 0.3))
     th, thd, w = math.pi - 0.02, 0.0, 0.0
@@ -51,7 +53,7 @@ def run(d: ps.Design, Umax: float, catch_deg=20.0, t_max=12.0, dt=2e-4, energy_m
                     w_at_catch = w
                     prev = None
                 elif E < E_top * energy_margin:
-                    U = -Umax * (1 if thd > 0 else -1) if abs(thd) > 1e-3 else Umax
+                    U = -Upump * (1 if thd > 0 else -1) if abs(thd) > 1e-3 else Upump
                 else:
                     U = 0.0
             if phase == "balance":
@@ -91,7 +93,7 @@ def run(d: ps.Design, Umax: float, catch_deg=20.0, t_max=12.0, dt=2e-4, energy_m
             if t - t_catch > 3.0:
                 rms = math.sqrt(sum(x * x for x in tail) / len(tail))
                 return dict(ok=rms < 1.0, why=f"RMS {rms:.2f}°", t_catch=t_catch, w_catch=w_at_catch, w_peak=w_peak)
-    return dict(ok=False, why="12 s 内没摆到顶", t_catch=t_catch, w_catch=w_at_catch, w_peak=w_peak)
+    return dict(ok=False, why="30 s 内没摆到顶", t_catch=t_catch, w_catch=w_at_catch, w_peak=w_peak)
 
 
 def with_weights(n: int, m_each: float, r: float, label: str) -> ps.Design:

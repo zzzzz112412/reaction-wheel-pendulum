@@ -35,10 +35,10 @@ def resample(tr, t_end):
 def main():
     res = {}
     tr = []
-    m, I = FS.fw(100)  # 默认飞轮 Ø100（Design_Review 第 8 节）
+    m, I = FS.fw(85)  # 默认飞轮 Ø85（Design_Review 第 8 节）
     d = replace(ps.V3, m_wheel=m, I_w=I + FS.ROTOR_I, tau_f=0.0015)
     CS.MGL, CS.JP, CS.IW, CS.ML, CS.M_PEND = d.mgl, d.J_p, d.I_w, d.sum_ml, d.m_rot
-    r = SS.run(d, 6.0, trace=tr)
+    r = SS.run(d, 12.0, trace=tr, pump_volt=6.5)  # 固件默认：平衡上限 12 V，起摆 6.5 V
     print("A", r["why"], r["t_catch"])
     res["A"] = resample(tr, tr[-1][0])
     for m in "BC":

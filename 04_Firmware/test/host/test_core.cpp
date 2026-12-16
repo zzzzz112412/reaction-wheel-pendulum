@@ -1,5 +1,5 @@
 // Host test for MomentumCore: closed loop against the same plant as
-// 01_Docs/calc/cart_sim.py (V3 pendulum, stepper = commanded acceleration).
+// 01_Docs/calc/cart_sim.py (V3 arm + Ø85 flywheel, stepper = commanded acceleration).
 //   g++ -std=c++17 -O2 -I../../lib/MomentumCore/src test_core.cpp ../../lib/MomentumCore/src/MomentumCore.cpp -o t && ./t
 #include <cmath>
 #include <cstdio>
@@ -9,7 +9,7 @@
 
 using namespace mc;
 
-static const double MGL = 0.15018, JP = 1.80646e-3, IW = 1.64535e-4, ML = 0.015309;
+static const double MGL = 0.119476, JP = 1.43089e-3, IW = 5.32101e-5, ML = 0.012179;  // V3 arm + Ø85 flywheel
 static const double A_MOT = 0.0115749, KT = 0.0954930, TAU_F = 1.5e-3;
 static const double TS = 0.002, DT = 2e-4, Q = 0.087890625 * M_PI / 180.0;
 
@@ -181,7 +181,7 @@ int main() {
   {
     Controller c;
     Run r = sim(c, Mode::A_WHEEL, M_PI - 1e-3, Request::SWING, false, 8.0);
-    std::printf("  A swing-up (no rail): catch %.2f s, end %s, rms %.2f deg\n", r.tCatch, stateName(r.end), r.thRms);
+    std::printf("  A swing-up (no rail): catch %.2f s, end %s, rms %.2f deg (%s)\n", r.tCatch, stateName(r.end), r.thRms, c.fault());
     check(r.balanced && r.tCatch > 0 && r.tCatch < 5, "mode A swings up with the wheel and balances (no rail)");
   }
   {
