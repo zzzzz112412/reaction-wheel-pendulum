@@ -8,6 +8,7 @@ sys.path.insert(0, os.path.join(HERE, "..", "..", "01_Docs", "calc"))
 import cart_sim as CS  # noqa: E402
 import swingup_sim as SS  # noqa: E402
 import pendulum_sizing as ps  # noqa: E402
+import flywheel_size_study as FS  # noqa: E402
 
 FPS = 50
 HOLD0, HOLD1 = 1.0, 2.0   # 开头静止、结尾平衡的秒数
@@ -34,7 +35,10 @@ def resample(tr, t_end):
 def main():
     res = {}
     tr = []
-    r = SS.run(replace(ps.V3, tau_f=0.0015), 6.0, trace=tr)
+    m, I = FS.fw(100)  # 默认飞轮 Ø100（Design_Review 第 8 节）
+    d = replace(ps.V3, m_wheel=m, I_w=I + FS.ROTOR_I, tau_f=0.0015)
+    CS.MGL, CS.JP, CS.IW, CS.ML, CS.M_PEND = d.mgl, d.J_p, d.I_w, d.sum_ml, d.m_rot
+    r = SS.run(d, 6.0, trace=tr)
     print("A", r["why"], r["t_catch"])
     res["A"] = resample(tr, tr[-1][0])
     for m in "BC":
