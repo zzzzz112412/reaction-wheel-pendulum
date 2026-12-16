@@ -13,7 +13,7 @@ Y = E.MAIN[3]
 bought = {
     # 16 mm button: body Ø16 x 31.5 behind the panel + nut Ø22 x 3 + solder tags Ø18 x 6 (G)
     "按钮本体": ycylinder(E.BTN_XZ[0], Y - 31.5, Y, E.BTN_XZ[1], 8.0).union(ycylinder(E.BTN_XZ[0], Y - 3, Y, E.BTN_XZ[1], 11.0)),
-    # GX12 6-pin socket: keep-out Ø16 x 25 behind the panel (from the rail-interface thread)
+    # GX12 7-pin socket (same Ø12 shell as 6-pin): keep-out Ø16 x 25 behind the panel (from the rail-interface thread)
     "GX12插座": ycylinder(E.GX12_XZ[0], Y - 25, Y, E.GX12_XZ[1], 8.0),
     # 5-LED strip under the lid (12 x 34.7 x 2.6 incl. LEDs), sits in the 1.2 mm channel
     "LED灯条": E.rect(E.LED_X[0] - E.LED_PITCH / 2, E.LED_X[-1] + E.LED_PITCH / 2, E.LED_Y - 6, E.LED_Y + 6, E.LID0 - 1.4, E.LID0 + 1.2 - 0.01),
