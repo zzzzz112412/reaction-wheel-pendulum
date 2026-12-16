@@ -710,6 +710,17 @@ void setup() {
 }
 
 void loop() {
+  if (web::otaBusy()) {  // flashing over Wi-Fi: hold everything off until the reboot
+    if (ctl.state() != mc::State::SAFE) {
+      const char* why = nullptr;
+      ctl.request(mc::Request::STOP, z, &why);
+    }
+    autoStart.cancel();
+    homeStep = HomeStep::IDLE;
+    allStop();
+    delay(5);
+    return;
+  }
   readSerial();
   if (focReady) wheel.loopFOC();
 
