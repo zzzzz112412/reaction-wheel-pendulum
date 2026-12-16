@@ -22,6 +22,8 @@
 |---|---|
 | **打印**（全部 STL + 打印要求 + 树脂用量） | [Christmas_Build_Kit.md](01_Docs/Christmas_Build_Kit.md) 第 3 节；电子舱另有一个 3MF |
 | **买**（淘宝链接、参考价、数量） | [05_BOM/BOM_V3.md](05_BOM/BOM_V3.md)（由 `make_bom.py` 生成） |
+| **采购清单（可打勾）** | [MOMENTUM 采购清单](https://claude.ai/artifact/A9dg1iQbpP8w55PsoZTeqq)（从 BOM_V3.csv 生成） |
+| **爆炸图装配** | 5 步爆炸图 + 每步零件表：[Assembly_Exploded.md](01_Docs/Assembly_Exploded.md)；[3D 动画](https://claude.ai/artifact/Y8P5TRCZtRUAvokxv364Td)，视频 `02_CAD/整机/动画/MOMENTUM_三模式动画.mp4` |
 | **设计审查** | 调试流程、USB、散热、重量清单：[Design_Review.md](01_Docs/Design_Review.md) |
 | **方案比较** | 小车驱动 10 个方案加权打分：[Drive_Concept_Selection.md](01_Docs/Drive_Concept_Selection.md) |
 | **装配** | 摆和轴承座：[Christmas_Build_Kit.md](01_Docs/Christmas_Build_Kit.md) 第 6 节；导轨：[Rail_Interface.md](01_Docs/Rail_Interface.md) 第 4 节；电子舱：[Electronics_Enclosure.md](01_Docs/Electronics_Enclosure.md) 第 5 节 |
