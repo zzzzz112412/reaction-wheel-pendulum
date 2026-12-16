@@ -1,6 +1,6 @@
 """导轨外观件（第 2 轮，2026-12-15）：让导轨这一半和 V4 摆、电子舱用同一套造型语言。
 
-  电机罩          罩住裸露的 42 步进（灰色铁块是整机里最“不像产品”的东西）：45° 竖向切面 + 顶面三角纹，
+  电机罩          （第 5 轮：顶面三角纹改成通孔散热）罩住裸露的 42 步进（灰色铁块是整机里最“不像产品”的东西）：45° 竖向切面 + 顶面三角纹，
                   内壁 4 条压配筋直接卡在电机机身上，不用螺丝
   刻度尺 ×2 段    贴在 2040 前面（观众那一面），−150…+150 mm 刻度，±140 软限位三角标，±155 以外斜纹警示区；
                   背面有定位键插进 2040 前槽，保证是直的。分两段是为了光固化打印机放得下（每段 170 mm）
@@ -53,7 +53,8 @@ def motor_hood():
         h = h.union(box((x0, x0 + sx), (y0 + 3, y_in - 3), (z0, z0 + sz)))
     # 背面出线槽（从下沿往上，开口朝下）
     h = h.cut(box((cx - CABLE_W / 2, cx + CABLE_W / 2), (y0 - 1, y_in - 8), (cz - ho - 1, cz - hi + 0.5)))
-    # 顶面三角纹（盲孔 0.8 深），和飞轮/轴承座的三角镂空同一套比例
+    # 顶面三角纹：第 5 轮改成通孔当散热口（电机背面离顶盖 1.5 mm，热气从这里出、背面出线槽进风），
+    # 这样全部零件可以用同一种普通树脂。和飞轮/轴承座的三角镂空同一套比例
     side, pitch, row = 4.6, 7.5, 6.5
     hgt = side * math.sqrt(3) / 2
     tris = None
@@ -66,7 +67,7 @@ def motor_hood():
                 continue
             s = 1 if up else -1
             pts = [(tx - side / 2, tz - s * hgt / 3), (tx + side / 2, tz - s * hgt / 3), (tx, tz + s * 2 * hgt / 3)]
-            t = cq.Workplane("XZ", origin=(0, y1 + 0.01, 0)).polyline([(x, z) for x, z in pts]).close().extrude(0.81)
+            t = cq.Workplane("XZ", origin=(0, y1 + 0.01, 0)).polyline([(x, z) for x, z in pts]).close().extrude(TOP + 0.6)
             tris = t if tris is None else tris.union(t)
     if tris is not None:
         h = h.cut(tris)
