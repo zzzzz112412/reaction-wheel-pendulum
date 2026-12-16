@@ -51,7 +51,7 @@ input,select{background:#0f1217;color:var(--txt);border:1px solid var(--line);bo
 <select id="k"></select><input id="v" type="number" step="any" style="width:110px"><button onclick="c('SET '+k.value+' '+v.value)">设</button><button onclick="c('GAINS')">看</button><button onclick="c('SAVEGAINS')">存</button><button onclick="c('RESETGAINS')">恢复默认</button></div></details></div>
 <div class="card"><div class="row"><input id="cmd" placeholder="命令，例如 STATUS" style="flex:1"><button style="flex:0 0 70px" onclick="c(cmd.value);cmd.value=''">发送</button></div><pre id="log"></pre></div>
 </main><script>
-const K=['kA0','kA1','kA2','swingAccel','swingVolt','dampCartK','dampWheelK','dampAccel','dampVolt','centerKp','centerKd','catchDeg','tripDeg','wheelVolt','cartAccel','cartSpeed'];
+const K=['kA0','kA1','kA2','swingAccel','swingVolt','dampCartK','dampWheelK','dampAccel','dampVolt','centerKp','centerKd','catchDeg','tripDeg','wheelVolt','cartAccel','cartSpeed','mgl','jp'];
 const k=document.getElementById('k');K.forEach(n=>{const o=document.createElement('option');o.text=n;k.add(o)});
 const $=i=>document.getElementById(i),N=200,H={t:[],x:[],w:[]};
 function c(q){if(!q)return;fetch('/c?q='+encodeURIComponent(q)).catch(()=>{})}
