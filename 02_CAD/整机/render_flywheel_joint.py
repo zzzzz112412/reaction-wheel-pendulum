@@ -34,15 +34,14 @@ def rotor():
 
 
 def screws(z0):
+    """3 × M2×8 内六角（头 Ø3.8 × 2），头底面在 z0。"""
     out = None
     for k in range(3):
         a = math.radians(120 * k)
         x, y = R_BOLT * math.cos(a), R_BOLT * math.sin(a)
-        washer = cyl(2.5, z0, z0 + 0.3, x, y).cut(cyl(1.1, z0 - 1, z0 + 1, x, y))
-        head = cyl(1.9, z0 + 0.3, z0 + 2.3, x, y).cut(
-            cq.Workplane("XY", origin=(x, y, z0 + 1.3)).polygon(6, 1.5 / math.cos(math.pi / 6)).extrude(2))
-        shank = cyl(1.0, z0 + 0.3 - 5, z0 + 0.3, x, y)
-        s = washer.union(head).union(shank)
+        head = cyl(1.9, z0, z0 + 2.0, x, y).cut(
+            cq.Workplane("XY", origin=(x, y, z0 + 1.0)).polygon(6, 1.5 / math.cos(math.pi / 6)).extrude(2))
+        s = head.union(cyl(1.0, z0 - 8, z0, x, y))
         out = s if out is None else out.union(s)
     return out
 
@@ -80,7 +79,9 @@ def render(actors, cam_pos, focal, w, h, angle=30):
 def main():
     fw = FW.body(FW.P85)
     ro, st = rotor()
-    sc = screws(FW.P["F"] - 2)
+    HB = FW.HUB_BOSS
+    fw = fw.translate((0, 0, HB))
+    sc = screws(HB + FW.P["F"] - 2)
     BLACK, ALU, STEEL, COPPER = (0.08, 0.08, 0.09), (0.70, 0.71, 0.74), (0.25, 0.26, 0.28), (0.72, 0.45, 0.20)
     f_fw, f_ro, f_st, f_sc = stl(fw, "fw"), stl(ro, "ro"), stl(st, "st"), stl(sc, "sc")
     W, H = 1100, 1000
@@ -97,11 +98,11 @@ def main():
     d = ImageDraw.Draw(im)
     font = ImageFont.truetype("/usr/share/fonts/opentype/unifont/unifont_jp.otf", 44)
     small = ImageFont.truetype("/usr/share/fonts/opentype/unifont/unifont_jp.otf", 30)
-    d.text((40, 30), "爆炸图：螺丝 + 平垫 → 飞轮 → 转子", fill=(20, 20, 20), font=font)
-    d.text((W + 40, 30), "剖面：只有外圈一道环贴住转子", fill=(20, 20, 20), font=font)
-    notes = ["① 3 × M2 内六角 + M2 平垫，从外面拧进转子顶面",
-             "② 飞轮背面只有 r 8.6–12.6 一圈接触转子，中间让开 0.2 mm",
-             "③ 中间 Ø8.4 坑让开凸台，不会架在凸台上翘着"]
+    d.text((40, 30), "爆炸图：3 × M2×8 → 飞轮 → 转子", fill=(20, 20, 20), font=font)
+    d.text((W + 40, 30), "剖面：轮毂凸台整面贴住转子", fill=(20, 20, 20), font=font)
+    notes = ["① 照灯哥官方：Ø25 × 2 轮毂凸台整面贴住转子顶面，轮毂总厚 6 mm",
+             "② 3 个圆孔 Ø2.4（不是长孔）在 Ø12.4 上，3 颗 M2×8 自己对中",
+             "③ 中间 Ø9.4 让开转子凸台，压紧厚度 4 mm，螺丝进转子约 4 mm"]
     for i, t in enumerate(notes):
         d.text((W + 40, H + 120 - 150 + i * 42), t, fill=(30, 30, 30), font=small)
     im.save(OUT)

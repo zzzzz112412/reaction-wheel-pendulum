@@ -69,9 +69,9 @@ def hardware():
     for k in range(6):
         a = math.radians(60 * k)
         x, y = FW.P["BOLT_R"] * math.cos(a), FW.P["BOLT_R"] * math.sin(a)
-        h = cq.Workplane("XY", origin=(x, y + L_ARM, Z_ROTOR_TOP + FW.P["F"])).sphere(hr)
-        h = h.intersect(box(x - 4, x + 4, y + L_ARM - 4, y + L_ARM + 4, Z_ROTOR_TOP + FW.P["F"], Z_ROTOR_TOP + FW.P["F"] + hh))
-        h = h.cut(cq.Workplane("XY", origin=(x, y + L_ARM, Z_ROTOR_TOP + FW.P["F"] + 0.6)).polygon(6, s_ / math.cos(math.pi / 6)).extrude(3))
+        h = cq.Workplane("XY", origin=(x, y + L_ARM, Z_ROTOR_TOP + FW.HUB_BOSS + FW.P["F"])).sphere(hr)
+        h = h.intersect(box(x - 4, x + 4, y + L_ARM - 4, y + L_ARM + 4, Z_ROTOR_TOP + FW.HUB_BOSS + FW.P["F"], Z_ROTOR_TOP + FW.HUB_BOSS + FW.P["F"] + hh))
+        h = h.cut(cq.Workplane("XY", origin=(x, y + L_ARM, Z_ROTOR_TOP + FW.HUB_BOSS + FW.P["F"] + 0.6)).polygon(6, s_ / math.cos(math.pi / 6)).extrude(3))
         b = h if b is None else b.union(h)
     hw["fw_bolts"] = b
     return hw
@@ -87,7 +87,7 @@ def _rings(zs, ri, ro, w):
 
 def main(quick=False):
     vols = {}
-    fw_place = lambda s: s.translate((0, L_ARM, Z_ROTOR_TOP))
+    fw_place = lambda s: s.translate((0, L_ARM, Z_ROTOR_TOP + FW.HUB_BOSS))
     fb, fm = FW.body(), FW.metal_ring()
     vols["飞轮_v4"] = export(fb, "飞轮_v4")
     export(fm, "飞轮_v4_金属环_参考", step=True)
