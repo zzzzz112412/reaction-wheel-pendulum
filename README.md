@@ -20,7 +20,7 @@
 
 | 要什么 | 看这里 |
 |---|---|
-| **打印**（全部 STL + 打印要求 + 树脂用量） | [Christmas_Build_Kit.md](01_Docs/Christmas_Build_Kit.md) 第 3 节；电子舱另有一个 3MF |
+| **打印**（全部 STL + 打印要求 + 材料用量） | [Christmas_Build_Kit.md](01_Docs/Christmas_Build_Kit.md) 第 3 节；电子舱另有一个 3MF |
 | **买**（淘宝链接、参考价、数量） | [05_BOM/BOM_V3.md](05_BOM/BOM_V3.md)（由 `make_bom.py` 生成） |
 | **采购清单（可打勾）** | [MOMENTUM 采购清单](https://claude.ai/artifact/A9dg1iQbpP8w55PsoZTeqq)（从 BOM_V3.csv 生成） |
 | **爆炸图装配** | 5 步爆炸图 + 每步零件表：[Assembly_Exploded.md](01_Docs/Assembly_Exploded.md)；[3D 动画](https://claude.ai/artifact/Y8P5TRCZtRUAvokxv364Td)，视频 `02_CAD/整机/动画/MOMENTUM_三模式动画.mp4` |
@@ -43,7 +43,7 @@
 | 导轨 | 2040 × 700 底座 + MGN12 × 500 + MGN12H，G 字夹夹在桌沿 |
 | 小车驱动 | 42 步进 + GT2 20 齿，TMC2209（独立模式，1/8 细分） |
 | 急停 | 电子舱后面的灯环按钮：同时断飞轮和步进（PC817 使能链，插着 USB 也有效） |
-| 结构件 | SLA 光敏树脂，全部黑色，实心；金属只有飞轮的黄铜环 |
+| 结构件 | 普通 FDM 打印，全部一种材料：黑色 PETG（见 [FDM_Print_and_Cost.md](01_Docs/FDM_Print_and_Cost.md)）；金属只有飞轮的黄铜环 |
 
 ## 目录
 

@@ -299,12 +299,13 @@ if __name__ == "__main__":
 
 
 def export_3mf():
-    """One 3MF with the three printed parts laid out side by side in print orientation."""
+    """One 3MF with the two printed parts (base, lid) side by side in print orientation.
+    The window is laser-cut acrylic (BOM X1), not printed: one print material only."""
     import trimesh
     stl = os.path.join(HERE, "STL")
     scene = trimesh.Scene()
     xoff = 0.0
-    for n in ("电子舱_底壳_v3", "电子舱_顶盖_v3", "电子舱_视窗片_v3"):
+    for n in ("电子舱_底壳_v3", "电子舱_顶盖_v3"):
         m = trimesh.load(os.path.join(stl, n + ".STL"))
         m.apply_translation([xoff - m.bounds[0][0], -m.bounds[0][1], -m.bounds[0][2]])
         xoff += m.extents[0] + 10
