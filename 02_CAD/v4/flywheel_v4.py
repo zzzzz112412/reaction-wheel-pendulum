@@ -39,6 +39,10 @@ P85 = dict(P, R_OUT=42.5, RIM_RI=36.1, BEZ_RI=29.75, RING_RI=35.4, RING_RO=41.4,
            BOLT_D_TAP=2.5, BOLT_D_CLR=3.4, SPOKE_W_HUB=5.0, SPOKE_W_RIM=3.3)
 
 
+LAND_RI = 8.6       # 贴合环内半径（外半径 = 轮毂实心区，约 12.6）
+LAND_RELIEF = 0.2   # 贴合环以内的让位深度
+
+
 def _ring(ri, ro, z0, z1):
     return rev_z([(ri, z0), (ro, z0), (ro, z1), (ri, z1)])
 
@@ -110,12 +114,17 @@ def body(p=P):
         b = b.cut(t.rotate((0, 0, 0), (0, 0, 1), ang))
     # 轮毂：3 × M2 + 沉孔、中心孔、电机侧让位
     # 径向长孔：孔圆直径 Ø11.2 … Ø14.4 都能装（V2 实装过的是 Ø12.4），不用量转子
+    # 12-17 防偏摆：①沉孔放大到 Ø5.4，螺丝头下垫 M2 平垫（Ø5），压强小一半，PETG 不容易被压塌松掉；
+    # ②贴合面只留外圈一道环（r 8.6…12.6）接触转子顶面，里面让 0.2 mm：转子顶面中间的凸台、M2 孔口的毛刺
+    #   都碰不到飞轮，飞轮不会“坐在一个高点上”翘着；拧紧时轮毂微微往下弹，等于自带预紧，不容易松。
+    # ③中间让位孔 Ø8.4 × 2（再加 0.2 的让位 = 2.2 深），比凸台（约 Ø8 × ≤ 2）大，不靠它顶着。
     for k in range(3):
         rot = lambda w: w.rotate((0, 0, 0), (0, 0, 1), 120 * k)
         b = b.cut(rot(_rslot(5.6, 7.2, 1.15, -1, F + 1)))
-        b = b.cut(rot(_rslot(5.6, 7.2, 2.1, F - 2, F + 1)))
+        b = b.cut(rot(_rslot(5.6, 7.2, 2.7, F - 2, F + 1)))
     b = b.cut(circ_xy(0, 0, 1.5, -1, F + 1))
-    b = b.cut(circ_xy(0, 0, 4.0, -1, 2))
+    b = b.cut(circ_xy(0, 0, 4.2, -1, 2))
+    b = b.cut(circ_xy(0, 0, LAND_RI, -1, LAND_RELIEF))
     # M4 孔：底孔 Ø3.3 攻丝，穿通
     for k in range(6):
         a = math.radians(60 * k)
