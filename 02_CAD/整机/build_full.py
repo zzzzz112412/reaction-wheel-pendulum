@@ -46,7 +46,7 @@ def add(name, shape, group, mat):
 
 def build():
     # ---------------- 摆（转动件）
-    fw_place = lambda s: s.translate((0, C.L_ARM, C.Z_ROTOR_TOP))
+    fw_place = lambda s: s.translate((0, C.L_ARM, C.Z_ROTOR_TOP + FW.HUB_BOSS))  # 飞轮凸台贴转子，整个飞轮外移 2 mm
     # 默认飞轮 Ø85（Design_Review 第 8 节）；FLYWHEEL=100 / 120 环境变量切换
     fwp = {"120": FW.P, "100": FW.P100}.get(os.environ.get("FLYWHEEL"), FW.P85)
     FW.P = fwp  # build_v4.hardware() 按 FW.P 放飞轮螺栓

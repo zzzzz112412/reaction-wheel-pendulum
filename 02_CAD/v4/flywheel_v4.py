@@ -39,6 +39,11 @@ P85 = dict(P, R_OUT=42.5, RIM_RI=36.1, BEZ_RI=29.75, RING_RI=35.4, RING_RO=41.4,
            BOLT_D_TAP=2.5, BOLT_D_CLR=3.4, SPOKE_W_HUB=5.0, SPOKE_W_RIM=3.3)
 
 
+HUB_BOSS = 2.0      # 电机侧轮毂凸台厚度：飞轮贴转子的面在局部 z = −HUB_BOSS，总装时整个飞轮外移这么多
+HUB_BOSS_R = 12.5   # 凸台半径（Ø25，转子顶面约 Ø27）
+BOLT_HUB_R = 6.2    # 3 × M2 孔所在半径（Ø12.4，商家图 + V2 实装）
+
+
 def _ring(ri, ro, z0, z1):
     return rev_z([(ri, z0), (ro, z0), (ro, z1), (ri, z1)])
 
@@ -110,12 +115,23 @@ def body(p=P):
         b = b.cut(t.rotate((0, 0, 0), (0, 0, 1), ang))
     # 轮毂：3 × M2 + 沉孔、中心孔、电机侧让位
     # 径向长孔：孔圆直径 Ø11.2 … Ø14.4 都能装（V2 实装过的是 Ø12.4），不用量转子
+    # 12-17 按灯哥官方动量轮倒立摆的飞轮改（reference_DengFOC_github/wheel_main_fit_2204）：
+    # 官方：电机侧有一个 Ø28 × 2.75 的轮毂凸台整面贴住转子顶面，中间 Ø10.5 让开凸台，螺丝孔是**圆孔** Ø2.5
+    #       （不是长孔），轮毂总厚约 6 mm，螺丝 M2×6（商家 2208 套件里指针也是 3 × M2×6 拧在转子顶面）。
+    # 我们：①电机侧加 Ø25 × 2 凸台（HUB_BOSS），轮毂总厚 4 → 6 mm，刚度约 3 倍，整面贴转子；
+    #       ②3 × M2 改成 r = 6.2（Ø12.4，V2 实装过）的圆孔 Ø2.4，FDM 打出来略紧，靠 3 颗螺丝自己对中；
+    #       ③中间 Ø9.4 让开转子凸台（约 Ø8 × ≤ 2），不靠它顶着；沉孔 Ø4.4 × 2，压紧厚度 4 mm，用 M2×8。
+    hb = HUB_BOSS
+    boss = circ_xy(0, 0, HUB_BOSS_R, -hb, 0.01)
+    boss = boss.cut(rev_z([(HUB_BOSS_R - 0.8, -hb - 0.01), (HUB_BOSS_R + 0.01, -hb - 0.01), (HUB_BOSS_R + 0.01, -hb + 0.8)]))
+    b = b.union(boss)
     for k in range(3):
-        rot = lambda w: w.rotate((0, 0, 0), (0, 0, 1), 120 * k)
-        b = b.cut(rot(_rslot(5.6, 7.2, 1.15, -1, F + 1)))
-        b = b.cut(rot(_rslot(5.6, 7.2, 2.1, F - 2, F + 1)))
-    b = b.cut(circ_xy(0, 0, 1.5, -1, F + 1))
-    b = b.cut(circ_xy(0, 0, 4.0, -1, 2))
+        a = math.radians(120 * k)
+        x, y = BOLT_HUB_R * math.cos(a), BOLT_HUB_R * math.sin(a)
+        b = b.cut(circ_xy(x, y, 1.2, -hb - 1, F + 1))
+        b = b.cut(circ_xy(x, y, 2.2, F - 2, F + 1))
+    b = b.cut(circ_xy(0, 0, 1.5, -hb - 1, F + 1))
+    b = b.cut(circ_xy(0, 0, 4.7, -hb - 1, 0.2))
     # M4 孔：底孔 Ø3.3 攻丝，穿通
     for k in range(6):
         a = math.radians(60 * k)

@@ -136,22 +136,23 @@
   <text x="36" y="698" fill="#ff4fd8" class="lab">导轨端（固定在 2040 上）· 经拖链连到小车上的 GX12</text>
 
   <rect x="300" y="712" width="300" height="96" class="box" stroke="#ff4fd8"/>
-  <text x="316" y="736" class="t">R11 GX12 6 芯（电子舱后面板）</text>
+  <text x="316" y="736" class="t">R11 GX12 7 芯（电子舱后面板）</text>
   <text x="316" y="756" class="pin">1 +24V(保险丝后)  2 GND</text>
   <text x="316" y="772" class="pin">3 3V3(扩展口)     4 STEP IO17</text>
   <text x="316" y="788" class="pin">5 DIR IO16        6 LIMIT IO15</text>
+  <text x="316" y="804" class="pin">7 急停使能（按钮 NO 后 24V）</text>
   <path d="M450 630V712" stroke="#ff4fd8" stroke-width="3" fill="none"/>
   <text x="458" y="668" fill="#ff4fd8" class="s">扩展口 1 TX1/RX1 + 扩展口 2 IO15</text>
 
   <path d="M600 760H700" stroke="#ff4fd8" stroke-width="5" fill="none" stroke-dasharray="10 5"/>
   <text x="616" y="748" fill="#ff4fd8" class="s">R9 拖链</text>
-  <text x="610" y="782" fill="#ff4fd8" class="s">R10 6 芯线</text>
+  <text x="610" y="782" fill="#ff4fd8" class="s">R10 7 芯线</text>
 
   <rect x="700" y="712" width="210" height="110" class="box" stroke="#ff4fd8"/>
   <text x="716" y="736" class="t">R7 TMC2209 + R8 底板</text>
   <text x="716" y="756" class="pin">VM ← +24V   VIO ← 3V3</text>
   <text x="716" y="772" class="pin">STEP/DIR ← GX12 4/5</text>
-  <text x="716" y="788" class="pin">EN → GND（常使能）</text>
+  <text x="716" y="788" class="pin">EN ← PC817 光耦（急停链）</text>
   <text x="716" y="804" class="pin">MS1/MS2 = 1/8 细分</text>
 
   <rect x="950" y="712" width="200" height="80" class="box" stroke="#ff4fd8"/>
