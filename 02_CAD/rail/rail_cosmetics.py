@@ -66,6 +66,7 @@ def motor_hood():
             if abs(tx - cx) > hi - 6 or abs(tz - cz) > hi - 6:
                 continue
             s = 1 if up else -1
+            tz -= s * hgt / 6   # 12-18：按外接框中心对齐，三角之间的筋从 0.6 mm 变 1.26 mm（FDM 至少 3 道线）
             pts = [(tx - side / 2, tz - s * hgt / 3), (tx + side / 2, tz - s * hgt / 3), (tx, tz + s * 2 * hgt / 3)]
             t = cq.Workplane("XZ", origin=(0, y1 + 0.01, 0)).polyline([(x, z) for x, z in pts]).close().extrude(TOP + 0.6)
             tris = t if tris is None else tris.union(t)

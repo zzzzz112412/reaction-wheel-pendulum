@@ -98,5 +98,7 @@ def tri_lattice(w, h, side=TRI_SIDE, pitch=TRI_PITCH, row=TRI_ROW, margin=2.0):
         for i in range(ncol):
             x = x0 + i * pitch / 2
             up = (i + j) % 2 == 0
-            out.append((x, y, up))
+            # 12-18：tri_prism 按形心定位，交错的正/倒三角上下错开 hh/3，斜边之间只剩约 0.4 mm（FDM 打不出来）。
+            # 这里按外接框中心对齐（正三角往下挪 hh/6、倒三角往上挪 hh/6），斜边间隙 = (pitch/2 − side/2)·sin60。
+            out.append((x, y - (hh / 6 if up else -hh / 6), up))
     return out
