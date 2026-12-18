@@ -153,7 +153,7 @@ def seat_v4(boreD, marks):
     cuts = []
     info = []
     for xf in (15.0, -15.0):
-        c, n_ok, n_all = tri_band_on_side(xf, ref, -16.5, -0.5, -54.0, -1.5)
+        c, n_ok, n_all = tri_band_on_side(xf, ref, -16.5, -0.5, -54.0, -3.0)   # 12-18：上沿 −1.5 → −3.0，离前端面 C2 倒角留 1 mm 以上
         info.append((xf, n_ok, n_all))
         if c is not None:
             cuts.append(c)
