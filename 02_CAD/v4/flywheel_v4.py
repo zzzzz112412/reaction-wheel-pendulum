@@ -56,7 +56,7 @@ def window(p, k):
     n = p["N_SPOKE"]
     a0 = 360 / n * k
     a1 = a0 + 360 / n
-    r0, r1 = p["WIN_R0"], p["BEZ_RI"]
+    r0, r1 = p["WIN_R0"], p["BEZ_RI"] + 0.02   # +0.02：窗口外沿切过轮毂圆盘的 0.01 重叠，不留 0.01 mm 的薄皮（12-18）
     pts = []
     # 辐条宽度沿半径线性变化：在半径 r 处，窗口边离辐条中线 w(r)/2
     def w(r):
@@ -105,7 +105,9 @@ def body(p=P):
             hi = window(p, k).offset2D(bv).wires().val().translate(cq.Vector(0, 0, F + 0.01))
             b = b.cut(cq.Workplane("XY").add(cq.Solid.makeLoft([lo, hi], True)))
     # 金属环沉槽（外端面，深 RING_T）
-    b = b.cut(_ring(p["RING_RI"] - p["CLR"], p["RING_RO"] + p["CLR"], F - p["RING_T"], F + 1))
+    # 12-18：沉槽外侧原来留一圈唇边（Ø85 只有 0.95 mm 宽，再被外棱 C1.0 倒角削成刀口），FDM 打不出来。
+    # 改成台阶：槽一直开到外圆，环靠内壁 + 6 颗螺丝定位，外面露 1 mm 左右的塑料台阶。环和 DXF 尺寸不变。
+    b = b.cut(_ring(p["RING_RI"] - p["CLR"], p["R_OUT"] + 1, F - p["RING_T"], F + 1))
     # 刻度：直接刻在金属环内侧的外端面上（深 0.6）。每 5° 一格，每 15° 长格，每 60°（辐条/螺栓）一个三角
     for k in range(72):
         ang = 5 * k
@@ -141,7 +143,8 @@ def body(p=P):
         b = b.cut(circ_xy(p["BOLT_R"] * math.cos(a), p["BOLT_R"] * math.sin(a), p["BOLT_D_TAP"] / 2, p["RIM_Z0"] - 1, F + 1))
     # 外缘倒角（用旋转切，比选边稳）：外端面外棱 C1.0，背面外棱、内棱 C0.8
     R, Z0, ri = p["R_OUT"], p["RIM_Z0"], p["RIM_RI"]
-    b = b.cut(rev_z([(R - 1.0, F + 0.01), (R + 0.01, F + 0.01), (R + 0.01, F - 1.0)]))
+    ft = F - p["RING_T"]      # 台阶面（环下面那一圈）外棱 C0.5
+    b = b.cut(rev_z([(R - 0.5, ft + 0.01), (R + 0.01, ft + 0.01), (R + 0.01, ft - 0.5)]))
     b = b.cut(rev_z([(R - CH, Z0 - 0.01), (R + 0.01, Z0 - 0.01), (R + 0.01, Z0 + CH)]))
     b = b.cut(rev_z([(ri - 0.01, Z0 - 0.01), (ri + CH, Z0 - 0.01), (ri - 0.01, Z0 + CH)]))
     # 外圆周一道装饰细槽（0.8 宽 × 0.5 深），z = −2.5
