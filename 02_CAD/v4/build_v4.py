@@ -91,11 +91,11 @@ def main(quick=False):
     fb, fm = FW.body(), FW.metal_ring()
     vols["飞轮_v4"] = export(fb, "飞轮_v4")
     export(fm, "飞轮_v4_金属环_参考", step=True)
-    cq.exporters.export(FW.metal_ring_2d(), out("DXF", "飞轮_v4_金属环_激光切割.dxf"))
+    FW.write_ring_dxf(FW.P, out("DXF", "飞轮_v4_金属环_激光切割.dxf"))
     for tag, p in (("D100", FW.P100), ("D85", FW.P85)):     # 小号飞轮（同一个轮毂接口）
         vols[f"飞轮_v4_{tag}"] = export(FW.body(p), f"飞轮_v4_{tag}")
         export(FW.metal_ring(p), f"飞轮_v4_金属环_参考_{tag}", step=True)
-        cq.exporters.export(FW.metal_ring_2d(p), out("DXF", f"飞轮_v4_{tag}_金属环_激光切割.dxf"))
+        FW.write_ring_dxf(p, out("DXF", f"飞轮_v4_{tag}_金属环_激光切割.dxf"))
     arm, cover = PV.arm_v4(), PV.arm_cover()
     vols["摆臂_v4"] = export(arm, "摆臂_v4")
     vols["摆臂_v4_走线槽盖"] = export(cover, "摆臂_v4_走线槽盖")

@@ -31,7 +31,8 @@ P = dict(
 # 小一号的飞轮（12-16）：外径 Ø100，径向尺寸按 100/120 缩小，轮毂、M2 长孔、厚度不变。
 # 动力学对比见 01_Docs/calc/flywheel_size_results.md。和 Ø120 同一个轮毂接口，3 颗 M2 就能互换。
 P100 = dict(P, R_OUT=50.0, RIM_RI=42.5, BEZ_RI=35.0, RING_RI=41.7, RING_RO=48.75, BOLT_R=45.8,
-            SPOKE_W_HUB=5.5, SPOKE_W_RIM=3.6)
+            SPOKE_W_HUB=5.5, SPOKE_W_RIM=3.6,
+            BOLT_D_TAP=2.5, BOLT_D_CLR=3.4)   # 12-19：M4 → M3（和 Ø85 一样）。M4 的 Ø4.4 孔离环外缘只剩 0.75 mm 铜边，M3 留 1.25
 
 # 再小一号（12-16 第二轮，现在的默认）：Ø85。径向尺寸按 85/120 缩小，轮毂 / M2 长孔 / 厚度不变。
 # 金属环窄到 6 mm，M4 头会出边，所以环上改 6 × M3（底孔 Ø2.5 攻丝）。起摆 / 平衡仿真见 01_Docs/calc/flywheel_small_results.md。
@@ -105,9 +106,11 @@ def body(p=P):
             hi = window(p, k).offset2D(bv).wires().val().translate(cq.Vector(0, 0, F + 0.01))
             b = b.cut(cq.Workplane("XY").add(cq.Solid.makeLoft([lo, hi], True)))
     # 金属环沉槽（外端面，深 RING_T）
-    # 12-18：沉槽外侧原来留一圈唇边（Ø85 只有 0.95 mm 宽，再被外棱 C1.0 倒角削成刀口），FDM 打不出来。
-    # 改成台阶：槽一直开到外圆，环靠内壁 + 6 颗螺丝定位，外面露 1 mm 左右的塑料台阶。环和 DXF 尺寸不变。
-    b = b.cut(_ring(p["RING_RI"] - p["CLR"], p["R_OUT"] + 1, F - p["RING_T"], F + 1))
+    # 12-19：沉槽外侧保留唇边（宽 = R_OUT − RING_RO − CLR，Ø85 0.95 / Ø100 1.1 / Ø120 1.35 mm）。
+    # 12-18 曾把槽开到外圆，但外端面贴床打印时槽底变成 7 mm 宽的悬空环（外端没有支点），外部评审指出后改回。
+    # 唇边贴在打印床上，是最先打的两道线；槽底在内壁和唇边之间搭桥（约 6 mm），FDM 没问题。
+    # 原来的问题是外棱 C1.0 把唇边削成刀口，所以外棱倒角改成 C0.3（只防象脚）。
+    b = b.cut(_ring(p["RING_RI"] - p["CLR"], p["RING_RO"] + p["CLR"], F - p["RING_T"], F + 1))
     # 刻度：直接刻在金属环内侧的外端面上（深 0.6）。每 5° 一格，每 15° 长格，每 60°（辐条/螺栓）一个三角
     for k in range(72):
         ang = 5 * k
@@ -143,8 +146,7 @@ def body(p=P):
         b = b.cut(circ_xy(p["BOLT_R"] * math.cos(a), p["BOLT_R"] * math.sin(a), p["BOLT_D_TAP"] / 2, p["RIM_Z0"] - 1, F + 1))
     # 外缘倒角（用旋转切，比选边稳）：外端面外棱 C1.0，背面外棱、内棱 C0.8
     R, Z0, ri = p["R_OUT"], p["RIM_Z0"], p["RIM_RI"]
-    ft = F - p["RING_T"]      # 台阶面（环下面那一圈）外棱 C0.5
-    b = b.cut(rev_z([(R - 0.5, ft + 0.01), (R + 0.01, ft + 0.01), (R + 0.01, ft - 0.5)]))
+    b = b.cut(rev_z([(R - 0.3, F + 0.01), (R + 0.01, F + 0.01), (R + 0.01, F - 0.3)]))   # 外端面外棱 C0.3
     b = b.cut(rev_z([(R - CH, Z0 - 0.01), (R + 0.01, Z0 - 0.01), (R + 0.01, Z0 + CH)]))
     b = b.cut(rev_z([(ri - 0.01, Z0 - 0.01), (ri + CH, Z0 - 0.01), (ri - 0.01, Z0 + CH)]))
     # 外圆周一道装饰细槽（0.8 宽 × 0.5 深），z = −2.5
@@ -173,8 +175,40 @@ def metal_ring(p=P):
 
 
 def metal_ring_2d(p=P):
-    """激光切割用的 2D 轮廓（DXF）：取金属环的顶面，投到 XY。"""
+    """（旧）金属环顶面。12-19 起不要再用它导 DXF：cq 的 DXF 导出把小孔的 Y 写进了 Z（孔心全在 Y = 0），
+    激光店按 XY 读会孔位重叠。DXF 改用 write_ring_dxf。"""
     return metal_ring(p).faces(">Z").translate((0, 0, -p["F"]))
+
+
+def write_ring_dxf(p, path):
+    """激光切割 DXF：直接写 XY 平面上的 8 个圆（外圆、内圆、6 个孔），单位 mm，Z 全 0，写完回读检查。"""
+    import ezdxf
+    doc = ezdxf.new("R2010", units=4)
+    msp = doc.modelspace()
+    msp.add_circle((0, 0), p["RING_RO"])
+    msp.add_circle((0, 0), p["RING_RI"])
+    holes = []
+    for k in range(6):
+        a = math.radians(60 * k)
+        c = (round(p["BOLT_R"] * math.cos(a), 4), round(p["BOLT_R"] * math.sin(a), 4))
+        holes.append(c)
+        msp.add_circle(c, p["BOLT_D_CLR"] / 2)
+    doc.saveas(path)
+    # 回读：8 个圆、Z = 0、孔心在分度圆上、相邻 60°、孔离内外圆都留边
+    cs = list(ezdxf.readfile(path).modelspace().query("CIRCLE"))
+    assert len(cs) == 8
+    small = [c for c in cs if c.dxf.radius < 5]
+    assert len(small) == 6
+    for c in cs:
+        assert abs(c.dxf.center.z) < 1e-9 and tuple(c.dxf.extrusion) == (0, 0, 1)
+    for c in small:
+        r = math.hypot(c.dxf.center.x, c.dxf.center.y)
+        assert abs(r - p["BOLT_R"]) < 1e-3
+        assert r - c.dxf.radius - p["RING_RI"] > 0.5 and p["RING_RO"] - r - c.dxf.radius > 0.5
+    angs = sorted(math.degrees(math.atan2(c.dxf.center.y, c.dxf.center.x)) % 360 for c in small)
+    assert all(abs((angs[i + 1] - angs[i]) - 60) < 1e-3 for i in range(5))
+    edge = min(p["BOLT_R"] - p["BOLT_D_CLR"] / 2 - p["RING_RI"], p["RING_RO"] - p["BOLT_R"] - p["BOLT_D_CLR"] / 2)
+    return edge
 
 
 if __name__ == "__main__":

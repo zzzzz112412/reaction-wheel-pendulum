@@ -31,7 +31,15 @@ constexpr int kLed = 4;                        // expansion port 2; WS2812B bar,
 
 namespace hw {
 constexpr float kSupplyVoltage = 24.0f;        // 24 V supply (Wiring_Guide 2.1)
-constexpr float kWheelVoltageLimit = 12.0f;      // hard cap; Limits::wheelVolt (12) and swingVolt (6.5) sit under it
+constexpr float kWheelVoltageLimit = 12.0f;      // hard cap on the q-axis command; Limits::wheelVolt (12) and swingVolt (6.5) sit under it
+// 12-19 (external review): the driver's phase window used to be 12 V too. With SVPWM the largest q voltage
+// that stays linear is window/sqrt(3) = 6.9 V, so 12 V commands were clipped. The window is now the full
+// supply (24 V -> 13.9 V linear q); the motor command is still capped at 12 V above.
+constexpr float kDriverPhaseLimit = 24.0f;
+constexpr uint8_t kStepPlanMs = 4;             // FastAccelStepper forward planning (default 20 ms); RMT in-flight is 1 ms
+constexpr uint32_t kHomeSeekMs = 15000;        // 0.31 m of travel at 30 mm/s = 10.3 s
+constexpr float kHomeBackoffMax = 0.015f;      // m: a switch that has not closed again after 15 mm is broken
+constexpr uint32_t kHomeStepMs = 8000;         // back-off and centring each
 constexpr float kAlignVoltage = 1.5f;
 constexpr int kPolePairs = 7;
 constexpr uint8_t kAs5600 = 0x36;
@@ -185,6 +193,9 @@ void sense(float dt) {
   z.zeroValid = cfg.zeroValid;
   z.focReady = focReady;
   z.wheelOk = focReady && wheelSensor.currWireError == 0;
+  // move() refreshes shaft_velocity even while the driver is disabled; call it when the wheel is off so
+  // mode C never takes over with a stale wheel speed (12-19 external review).
+  if (focReady && !wheelEnabled) wheel.move(0.0f);
   z.omega = cfg.wheelSign * wheel.shaft_velocity;
   z.cartPresent = cfg.railFitted && cart != nullptr;
   z.limitOk = !z.cartPresent || digitalRead(pins::kLimit) == LOW;  // NC to GND: LOW = closed = OK
@@ -215,12 +226,16 @@ void applyWheel(const mc::Command& c) {
   wheel.move(cfg.wheelSign * c.wheelVolt);
 }
 
+// 12-19 (external review): stopMove() does not pick up a new acceleration by itself (FastAccelStepper:
+// "no update on stopMove()"), and JOG never set cartMoving, so STOP could be skipped.
+// Brake with brakeAccel (what the overrun prediction assumes) whenever the stepper is actually running.
 void cartStop() {
-  if (cart && cartMoving) {
-    cart->setAcceleration(static_cast<int32_t>(ctl.limits.cartAccel * hw::kStepsPerMeter));
+  if (cart && (cartMoving || cart->isRunning())) {
+    cart->setAcceleration(static_cast<int32_t>(ctl.limits.brakeAccel * hw::kStepsPerMeter));
+    cart->applySpeedAcceleration();
     cart->stopMove();
-    cartMoving = false;
   }
+  cartMoving = false;
 }
 
 void applyCart(const mc::Command& c) {
@@ -263,12 +278,30 @@ bool wheelInit(bool forceAlign) {
 }
 
 // ------------------------------------------------------------------ homing
+uint32_t homeStepStartMs = 0;
+
+void homeFail(const char* why) {
+  if (cart) cart->forceStop();
+  cartMoving = false;
+  homeStep = HomeStep::IDLE;
+  z.homed = false;
+  autoStart.cancel();
+  ctl.trip(why);
+  web::con.printf("HOME failed: %s. Check the limit wiring, then CLEAR and HOME again.\n", why);
+}
+
 void homeTick() {
   if (ctl.state() != mc::State::HOMING || !cart) return;
   const bool closed = digitalRead(pins::kLimit) == LOW;
+  const uint32_t inStep = millis() - homeStepStartMs;
   switch (homeStep) {
     case HomeStep::SEEK:  // slow towards -X until a switch opens
+      if (closed && inStep > hw::kHomeSeekMs) {
+        homeFail("home: no switch within 15 s");
+        break;
+      }
       if (!closed) {
+        homeStepStartMs = millis();
         cart->forceStopAndNewPosition(static_cast<int32_t>(-hw::kHardLimit * hw::kStepsPerMeter));
         cart->setSpeedInHz(static_cast<uint32_t>(0.005f * hw::kStepsPerMeter));
         cart->runForward();
@@ -276,7 +309,13 @@ void homeTick() {
       }
       break;
     case HomeStep::BACKOFF:  // creep back until it closes again
+      if (!closed && (inStep > hw::kHomeStepMs ||
+                      cart->getCurrentPosition() > (-hw::kHardLimit + hw::kHomeBackoffMax) * hw::kStepsPerMeter)) {
+        homeFail("home: switch did not release");
+        break;
+      }
       if (closed) {
+        homeStepStartMs = millis();
         cart->stopMove();
         cart->setSpeedInHz(static_cast<uint32_t>(0.15f * hw::kStepsPerMeter));
         cart->setAcceleration(static_cast<int32_t>(1.0f * hw::kStepsPerMeter));
@@ -285,6 +324,14 @@ void homeTick() {
       }
       break;
     case HomeStep::CENTRE:
+      if (!closed) {
+        homeFail("home: limit opened while centring");
+        break;
+      }
+      if (inStep > hw::kHomeStepMs) {
+        homeFail("home: centring timed out");
+        break;
+      }
       if (!cart->isRunning()) {
         homeStep = HomeStep::IDLE;
         z.homed = true;
@@ -310,6 +357,7 @@ void startHome(bool alreadyRequested = false) {
   cart->runBackward();
   cartMoving = true;
   homeStep = HomeStep::SEEK;
+  homeStepStartMs = millis();
   web::con.println("HOME: moving towards -X (idler end) at 30 mm/s.");
 }
 
@@ -416,6 +464,7 @@ void handle(String c) {
     cart->setSpeedInHz(static_cast<uint32_t>(0.1f * hw::kStepsPerMeter));
     cart->setAcceleration(static_cast<int32_t>(1.0f * hw::kStepsPerMeter));
     cart->moveTo(static_cast<int32_t>(target * hw::kStepsPerMeter));
+    cartMoving = true;
   } else if (c.startsWith("PULSE ")) {
     if (!focReady || ctl.state() == mc::State::SWINGUP || ctl.state() == mc::State::BALANCE) {
       web::con.println("PULSE rejected: INIT first, and not while running.");
@@ -619,7 +668,13 @@ void runUi(float dt) {
         const mc::Mode m = mc::nextMode(ctl.mode(), z.cartPresent);
         mc::Measurement hang = z;  // the arm is held out on purpose: judge "still" only
         hang.theta = PI;
-        if (ctl.state() == mc::State::FAULT) ctl.request(mc::Request::CLEAR, z, &why);
+        if (ctl.state() == mc::State::FAULT) {
+          if (!mc::faultIsRetryable(ctl.fault())) {
+            web::con.printf("Gesture ignored: fault \"%s\" needs CLEAR from the phone.\n", ctl.fault());
+            break;
+          }
+          ctl.request(mc::Request::CLEAR, z, &why);
+        }
         if (ctl.setMode(m, hang, &why)) {
           saveSettings();
           web::con.printf("Gesture: mode %s.\n", mc::modeName(m));
@@ -672,7 +727,7 @@ void setup() {
   wheelSensor.init(&wheelBus);
   wheel.linkSensor(&wheelSensor);
   wheelDriver.voltage_power_supply = hw::kSupplyVoltage;
-  wheelDriver.voltage_limit = hw::kWheelVoltageLimit;
+  wheelDriver.voltage_limit = hw::kDriverPhaseLimit;
   wheelDriver.init();
   wheel.linkDriver(&wheelDriver);
   wheel.controller = MotionControlType::torque;
@@ -693,6 +748,7 @@ void setup() {
 #endif
   if (cart) {
     cart->setDirectionPin(pins::kDir, cfg.cartDirHighUp);
+    cart->setForwardPlanningTimeInMs(hw::kStepPlanMs);
     cart->setAcceleration(static_cast<int32_t>(1.0f * hw::kStepsPerMeter));
     cart->setSpeedInHz(static_cast<uint32_t>(0.1f * hw::kStepsPerMeter));
   }
@@ -737,7 +793,13 @@ void loop() {
       cmd = ctl.step(z);
       if (ctl.state() == mc::State::FAULT || ctl.state() == mc::State::SAFE || ctl.state() == mc::State::READY) {
         allStop();
-        if (ctl.state() == mc::State::FAULT && before != mc::State::FAULT) web::con.printf("FAULT: %s\n", ctl.fault());
+        if (ctl.state() == mc::State::FAULT && before != mc::State::FAULT) {
+          web::con.printf("FAULT: %s\n", ctl.fault());
+          // The cart position is only a step count. After any fault with the cart in use (including an E-stop
+          // that cut the driver while USB kept the ESP32 alive) it can no longer be trusted: HOME again first.
+          if (ctl.mode() != mc::Mode::A_WHEEL) z.homed = false;
+          if (!mc::faultIsRetryable(ctl.fault())) autoStart.cancel();
+        }
       } else {
         applyWheel(cmd);
         applyCart(cmd);
