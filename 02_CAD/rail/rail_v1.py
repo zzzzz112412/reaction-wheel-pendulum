@@ -277,11 +277,12 @@ def drive_seat_tool_paths():
 
 
 # 第 3 轮评审 P0-05：急停不能只在跟车走的电子舱上。固定急停 = 22 mm 红色蘑菇头（施耐德 XB2-BS542 自带 1 NC + 加装 1 只 ZB2-BE102，同为 XB2/ZB2 系列），
-# 装在驱动座盖上的打印塔里（固定在导轨端，操作者一伸手就到）。塔内腔 34 × 26，高 55（**第 5 轮待核**：两层触点叠装后的面板后深度和截面还没按施耐德尺寸图核对，内腔可能要加深 / 加宽），顶板 3 mm 开 Ø22.4 孔，
-# 带 3.2 防转缺口；盖子在塔下开 Ø18 走线孔。蘑菇头 Ø40 在塔顶上面。
+# 装在驱动座盖上的打印塔里（固定在导轨端，操作者一伸手就到）。第 4 轮收口（S2，Codex 按施耐德尺寸图核算：面板后 42.5 + 第二层触点 24 ≈ 66.5 mm）：塔内腔 X 40 × Z 34、深 80（顶板以下），留 13 mm 余量，顶板 3 mm 开 Ø22.4 孔，
+# 带 3.2 防转缺口；塔底整个敞开（盖子在塔下开 40 × 34 方口），从下面装触点、走线。蘑菇头 Ø40 在塔顶上面。
 ESTOP_X, ESTOP_Z = 260.0, -131.0
-ESTOP_TOWER = ((ESTOP_X - 20.0, ESTOP_X + 20.0), (ESTOP_Z - 15.0, ESTOP_Z + 15.0))
-ESTOP_TOP_Y = DRV_BOX_Y[1] + 3.0 + 55.0
+ESTOP_WALL_X, ESTOP_WALL_Z = 2.4, 2.0
+ESTOP_TOWER = ((ESTOP_X - 20.0 - ESTOP_WALL_X, ESTOP_X + 20.0 + ESTOP_WALL_X), (ESTOP_Z - 17.0 - ESTOP_WALL_Z, ESTOP_Z + 17.0 + ESTOP_WALL_Z))
+ESTOP_TOP_Y = DRV_BOX_Y[1] + 3.0 + 83.0   # 顶板 3 + 内腔 80
 
 
 def estop_head():
@@ -294,13 +295,15 @@ def drive_lid():
     lid = chamfer_all(lid, 1.2)
     y0 = DRV_BOX_Y[1] + 3.0 - 0.01
     tw = box(ESTOP_TOWER[0], (y0, ESTOP_TOP_Y), ESTOP_TOWER[1])
-    tw = tw.cut(box((ESTOP_TOWER[0][0] + 2.4, ESTOP_TOWER[0][1] - 2.4), (y0 - 1, ESTOP_TOP_Y - 3.0),
-                    (ESTOP_TOWER[1][0] + 2.4, ESTOP_TOWER[1][1] - 2.4)))
+    tw = tw.cut(box((ESTOP_TOWER[0][0] + ESTOP_WALL_X, ESTOP_TOWER[0][1] - ESTOP_WALL_X), (y0 - 1, ESTOP_TOP_Y - 3.0),
+                    (ESTOP_TOWER[1][0] + ESTOP_WALL_Z, ESTOP_TOWER[1][1] - ESTOP_WALL_Z)))
     tw = chamfer_all(tw, 0.8)
     tw = tw.cut(cyl_y(ESTOP_X, ESTOP_Z, ESTOP_TOP_Y - 4, ESTOP_TOP_Y + 1, 22.4))
     tw = tw.cut(box((ESTOP_X - 1.6, ESTOP_X + 1.6), (ESTOP_TOP_Y - 4, ESTOP_TOP_Y + 1), (ESTOP_Z + 10.5, ESTOP_Z + 12.5)))
     lid = lid.union(tw)
-    lid = lid.cut(cyl_y(ESTOP_X, ESTOP_Z, DRV_BOX_Y[1] - 1, DRV_BOX_Y[1] + 4, 18.0))
+    # 塔底整个敞开（= 内腔截面）：盖子拿下来倒过来，就能把固定座 + 两层触点从下面推上去卡在头上、拧固定座螺丝，线也从这里进电控盒
+    lid = lid.cut(box((ESTOP_TOWER[0][0] + ESTOP_WALL_X, ESTOP_TOWER[0][1] - ESTOP_WALL_X), (DRV_BOX_Y[1] - 1, DRV_BOX_Y[1] + 4),
+                      (ESTOP_TOWER[1][0] + ESTOP_WALL_Z, ESTOP_TOWER[1][1] - ESTOP_WALL_Z)))
     for x, z in LID_POSTS:
         lid = lid.cut(cyl_y(x, z, DRV_BOX_Y[1] - 1, DRV_BOX_Y[1] + 4, M3_CL))
     # 散热槽 7 条（TMC2209 上方）
