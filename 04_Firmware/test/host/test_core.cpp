@@ -200,6 +200,34 @@ int main() {
     std::printf("  A ARM at 3 deg + 40 deg/s push: end %s, |x|max %.1f mm, rms %.2f deg\n", stateName(r.end), r.xMax * 1e3, r.thRms);
     check(r.balanced && r.xMax < 0.002, "mode A balances on the rail with the cart held");
   }
+  {  // arm cable wind-up counter (12-19 external review #4)
+    Controller c;
+    Measurement m;
+    m.zeroValid = true; m.focReady = true; m.cartPresent = false; m.pivotOk = true; m.wheelOk = true; m.limitOk = true;
+    m.theta = M_PI; m.thetaDot = 0;
+    const char* why;
+    c.setMode(Mode::A_WHEEL, m, &why);
+    // turn the arm 1.2 times by hand while idle: counted, still allowed to start (limit 1.5 - 0.5 = 1.0? no: refused)
+    double th = M_PI;
+    for (int i = 0; i < 1200; ++i) { th += 2 * M_PI * 1.2 / 1200; m.theta = std::remainder(th, 2 * M_PI); c.step(m); }
+    m.theta = M_PI; m.thetaDot = 0;
+    const bool refused = !c.request(Request::SWING, m, &why);
+    std::printf("  wound 1.2 turns: turns %.2f, SWING %s (%s)\n", c.turns(), refused ? "refused" : "accepted", why);
+    for (int i = 0; i < 1200; ++i) { th -= 2 * M_PI * 1.2 / 1200; m.theta = std::remainder(th, 2 * M_PI); c.step(m); }
+    m.theta = M_PI;
+    const bool ok = c.request(Request::SWING, m, &why);
+    std::printf("  unwound by hand: turns %.2f, SWING %s\n", c.turns(), ok ? "accepted" : why);
+    check(refused && ok && std::fabs(c.turns()) < 0.01, "arm turn counter blocks starts when wound and follows hand unwinding");
+    // while running (damping a spinning arm): past 1.5 turns -> fault, not retryable, CLEAR refused until unwound
+    c.request(Request::STOP, m, &why);
+    m.thetaDot = 0;
+    const bool damping = c.request(Request::DAMP, m, &why);
+    std::printf("  DAMP %s\n", damping ? "started" : why);
+    for (int i = 0; i < 2000 && c.state() != State::FAULT; ++i) { th += 2 * M_PI * 2.0 / 2000; m.theta = std::remainder(th, 2 * M_PI); m.thetaDot = 6; c.step(m); }
+    const bool clr = c.request(Request::CLEAR, m, &why);
+    std::printf("  spun while running: state %s, fault %s, turns %.2f, CLEAR %s\n", stateName(c.state()), c.fault(), c.turns(), clr ? "accepted" : "refused");
+    check(c.state() == State::FAULT && !faultIsRetryable(c.fault()) && !clr, "winding past 1.5 turns faults and CLEAR waits for unwinding");
+  }
   {  // delay robustness (12-19 external review #13): 12 ms of stepper latency, B must stay calm
     gLatencySteps = 6;
     Controller c;

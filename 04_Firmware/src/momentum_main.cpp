@@ -44,7 +44,7 @@ constexpr float kAlignVoltage = 1.5f;
 constexpr int kPolePairs = 7;
 constexpr uint8_t kAs5600 = 0x36;
 constexpr float kStepsPerMeter = 200.0f * 8.0f / 0.040f;  // 1/8 microstep, GT2 20T = 40 mm/rev
-constexpr float kHardLimit = 0.155f;           // switch trip point, m from centre
+constexpr float kHardLimit = 0.150f;           // nominal switch trip point (150 +- 3 mm, cam on the rail end), m from centre
 constexpr uint32_t kControlUs = 2000;          // 500 Hz
 constexpr uint32_t kTelemetryMs = 50;
 constexpr float kRateAlpha = 0.3f;
@@ -91,19 +91,32 @@ struct Tunable {
   const char* name;
   float* v;
   float scale;  // shown value = *v * scale (deg for angles)
+  float lo, hi; // allowed range of the shown value (12-19 external review #5: SET took any float)
+  bool limit;   // a safety limit: only changed while everything is stopped
 };
 Tunable tunables[] = {
-    {"kA0", &ctl.gains.kA[0], 1}, {"kA1", &ctl.gains.kA[1], 1}, {"kA2", &ctl.gains.kA[2], 1},
-    {"swingAccel", &ctl.gains.swingAccel, 1}, {"swingVolt", &ctl.gains.swingVolt, 1},
-    {"dampCartK", &ctl.gains.dampCartK, 1}, {"dampWheelK", &ctl.gains.dampWheelK, 1},
-    {"dampAccel", &ctl.gains.dampAccel, 1}, {"dampVolt", &ctl.gains.dampVolt, 1},
-    {"centerKp", &ctl.gains.centerKp, 1}, {"centerKd", &ctl.gains.centerKd, 1},
-    {"catchDeg", &ctl.limits.catchAngle, RAD_TO_DEG}, {"tripDeg", &ctl.limits.tripAngle, RAD_TO_DEG},
-    {"wheelVolt", &ctl.limits.wheelVolt, 1}, {"cartAccel", &ctl.limits.cartAccel, 1},
-    {"cartSpeed", &ctl.limits.cartSpeed, 1},
+    {"kA0", &ctl.gains.kA[0], 1, 0, 200, false}, {"kA1", &ctl.gains.kA[1], 1, 0, 30, false},
+    {"kA2", &ctl.gains.kA[2], 1, 0, 1, false},
+    {"swingAccel", &ctl.gains.swingAccel, 1, 1, 10, false}, {"swingVolt", &ctl.gains.swingVolt, 1, 2, 10, false},
+    {"dampCartK", &ctl.gains.dampCartK, 1, 0, 5, false}, {"dampWheelK", &ctl.gains.dampWheelK, 1, 0, 5, false},
+    {"dampAccel", &ctl.gains.dampAccel, 1, 0, 6, false}, {"dampVolt", &ctl.gains.dampVolt, 1, 0, 6, false},
+    {"centerKp", &ctl.gains.centerKp, 1, 0, 100, false}, {"centerKd", &ctl.gains.centerKd, 1, 0, 30, false},
+    {"catchDeg", &ctl.limits.catchAngle, RAD_TO_DEG, 10, 30, true}, {"tripDeg", &ctl.limits.tripAngle, RAD_TO_DEG, 15, 40, true},
+    {"wheelVolt", &ctl.limits.wheelVolt, 1, 3, 12, true}, {"cartAccel", &ctl.limits.cartAccel, 1, 2, 15, true},
+    {"cartSpeed", &ctl.limits.cartSpeed, 1, 0.1f, 1.0f, true},
 };
 constexpr int kTunables = sizeof(tunables) / sizeof(tunables[0]);
 float tunableDefaults[kTunables];
+
+// Cross-checks between tunables (shown units). Returns nullptr when the set is consistent.
+const char* tunablesInconsistent() {
+  const auto& g = ctl.gains;
+  const auto& l = ctl.limits;
+  if (g.swingVolt > l.wheelVolt || g.dampVolt > l.wheelVolt) return "swingVolt / dampVolt must be <= wheelVolt";
+  if (g.swingAccel > l.cartAccel || g.dampAccel > l.cartAccel) return "swingAccel / dampAccel must be <= cartAccel";
+  if (l.catchAngle >= l.tripAngle) return "catchDeg must be < tripDeg";
+  return nullptr;
+}
 
 bool focReady = false;
 bool wheelEnabled = false;
@@ -133,9 +146,14 @@ void loadSettings() {
   cfg.wifi = prefs.getBool("wifi", true);
   for (int i = 0; i < kTunables; ++i) {
     tunableDefaults[i] = *tunables[i].v;
-    *tunables[i].v = prefs.getFloat(tunables[i].name, *tunables[i].v);
+    const float v = prefs.getFloat(tunables[i].name, *tunables[i].v);
+    const float shown = v * tunables[i].scale;
+    if (isfinite(v) && shown >= tunables[i].lo && shown <= tunables[i].hi) *tunables[i].v = v;  // else keep the default
   }
   prefs.end();
+  if (tunablesInconsistent()) {  // a stored set that contradicts itself: fall back to all defaults
+    for (int i = 0; i < kTunables; ++i) *tunables[i].v = tunableDefaults[i];
+  }
 }
 
 void saveSettings() {
@@ -365,11 +383,11 @@ void startHome(bool alreadyRequested = false) {
 void status() {
   web::con.printf("S mode=%s state=%s fault=%s zero=%d foc=%d rail=%d homed=%d limit=%s "
                 "theta=%.2fdeg rate=%.1fdps x=%.1fmm xd=%.3fm/s w=%.1frad/s U=%.2fV u=%.2fm/s2 "
-                "signs P%+.0f W%+.0f X%d\n",
+                "signs P%+.0f W%+.0f X%d turns=%+.2f\n",
                 mc::modeName(ctl.mode()), mc::stateName(ctl.state()), ctl.fault(), cfg.zeroValid, focReady,
                 cfg.railFitted, z.homed, z.limitOk ? "closed" : "OPEN", z.theta * RAD_TO_DEG,
                 z.thetaDot * RAD_TO_DEG, z.x * 1000.0f, z.xDot, z.omega, cmd.wheelVolt, cmd.cartAccel,
-                cfg.pivotSign, cfg.wheelSign, cfg.cartDirHighUp);
+                cfg.pivotSign, cfg.wheelSign, cfg.cartDirHighUp, ctl.turns());
 }
 
 void help() {
@@ -392,8 +410,19 @@ void help() {
       "  GO           what the GO gesture does: INIT/HOME if needed, damp, swing up\n"
       "  LOOP 0|1     demo loop: after a fall, damp and swing up again (max 5 tries)*\n"
       "  DAMP         bring a swinging pendulum to rest\n"
-      "  SET k v / GAINS / SAVEGAINS / RESETGAINS   tune gains live*\n"
+      "  SET k v / GAINS / SAVEGAINS / RESETGAINS   tune gains live*  (range-checked; limits only while stopped)\n"
+      "  UNWOUND      arm cable hangs straight again: turn counter = 0 (power-up also starts at 0)\n"
       "  WIFI 0|1     phone hotspot MOMENTUM-xxxx (password momentum), page 192.168.4.1*");
+}
+
+// Settings that change what "safe" means (zero, signs, rail, limits, saving) are only accepted while
+// nothing moves: controller idle, no homing / jog in progress, wheel off. 12-19 external review #5.
+bool stillOrSay(const char* what) {
+  const mc::State st = ctl.state();
+  const bool idle = (st == mc::State::SAFE || st == mc::State::READY || st == mc::State::FAULT) &&
+                    homeStep == HomeStep::IDLE && !cartMoving && !wheelEnabled;
+  if (!idle) web::con.printf("%s rejected: STOP first and wait until nothing moves.\n", what);
+  return idle;
 }
 
 void handle(String c) {
@@ -414,6 +443,7 @@ void handle(String c) {
       web::con.printf("MODE rejected: %s\n", why);
     }
   } else if (c.startsWith("RAIL ")) {
+    if (!stillOrSay("RAIL")) return;
     cfg.railFitted = c.substring(5).toInt() != 0;
     saveSettings();
     status();
@@ -425,6 +455,7 @@ void handle(String c) {
     autoStart.cancel();
     web::con.println(wheelInit(true) ? "INIT ok (alignment stored), wheel off." : "INIT failed.");
   } else if (c == "ZERO") {
+    if (!stillOrSay("ZERO")) return;
     if (!z.pivotOk) {
       web::con.println("ZERO rejected: pivot encoder not readable.");
       return;
@@ -484,6 +515,8 @@ void handle(String c) {
     sense(0.35f);
     web::con.printf("PULSE %.1f V: theta moved %.1f deg (V>0 should give a negative change).\n", v,
                   mc::wrapPi(z.theta - t0) * RAD_TO_DEG);
+  } else if ((c == "SIGNP" || c == "SIGNW" || c == "SIGNX") && !stillOrSay(c.c_str())) {
+    return;
   } else if (c == "SIGNP") {
     cfg.pivotSign = -cfg.pivotSign;
     cfg.zeroValid = false;
@@ -504,17 +537,29 @@ void handle(String c) {
   } else if (c.startsWith("SET ")) {
     const int sp = c.indexOf(' ', 4);
     const String name = sp > 0 ? c.substring(4, sp) : "";
-    const float val = sp > 0 ? c.substring(sp + 1).toFloat() : 0.0f;
-    const bool running = ctl.state() == mc::State::SWINGUP || ctl.state() == mc::State::BALANCE;
+    const String num = sp > 0 ? c.substring(sp + 1) : "";
+    char* end = nullptr;
+    const float val = strtof(num.c_str(), &end);
+    if (num.length() == 0 || end == num.c_str() || *end != '\0' || !isfinite(val)) {
+      web::con.println("SET rejected: not a number.");
+      return;
+    }
     for (int i = 0; i < kTunables; ++i) {
       if (name.equalsIgnoreCase(tunables[i].name)) {
-        // limits only while nothing moves; gains any time (that is how you tune)
-        if (running && tunables[i].v >= &ctl.limits.wheelVolt && tunables[i].v <= &ctl.limits.jp) {
-          web::con.println("SET rejected: limits only while stopped.");
+        const Tunable& t = tunables[i];
+        if (t.limit && !stillOrSay("SET (safety limit)")) return;  // gains any time: that is how you tune
+        if (val < t.lo || val > t.hi) {
+          web::con.printf("SET rejected: %s must be %g..%g\n", t.name, t.lo, t.hi);
           return;
         }
-        *tunables[i].v = val / tunables[i].scale;
-        web::con.printf("%s = %g (this power-up; SAVEGAINS to keep)\n", tunables[i].name, val);
+        const float old = *t.v;
+        *t.v = val / t.scale;
+        if (const char* bad = tunablesInconsistent()) {
+          *t.v = old;
+          web::con.printf("SET rejected: %s\n", bad);
+          return;
+        }
+        web::con.printf("%s = %g (read back %g; this power-up, SAVEGAINS to keep)\n", t.name, val, *t.v * t.scale);
         return;
       }
     }
@@ -524,6 +569,7 @@ void handle(String c) {
       web::con.printf("%s=%g%s", tunables[i].name, *tunables[i].v * tunables[i].scale, i % 4 == 3 ? "\n" : "  ");
     web::con.println();
   } else if (c == "SAVEGAINS" || c == "RESETGAINS") {
+    if (!stillOrSay(c.c_str())) return;
     const bool reset = c == "RESETGAINS";
     prefs.begin("momentum", false);
     for (int i = 0; i < kTunables; ++i) {
@@ -536,6 +582,10 @@ void handle(String c) {
     }
     prefs.end();
     web::con.println(reset ? "Gains back to the built-in defaults." : "Gains saved to flash.");
+  } else if (c == "UNWOUND") {
+    if (!stillOrSay("UNWOUND")) return;
+    ctl.resetTurns();
+    web::con.println("Arm turn counter set to 0: only send this with the arm cable hanging straight.");
   } else if (c.startsWith("WIFI ")) {
     cfg.wifi = c.substring(5).toInt() != 0;
     saveSettings();

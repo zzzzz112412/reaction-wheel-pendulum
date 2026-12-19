@@ -2,7 +2,7 @@
 
   电机罩          （第 5 轮：顶面三角纹改成通孔散热）罩住裸露的 42 步进（灰色铁块是整机里最“不像产品”的东西）：45° 竖向切面 + 顶面三角纹，
                   内壁 4 条挤压筋（1.2 宽）直接卡在电机机身上，不用螺丝
-  刻度尺 ×2 段    贴在 2040 前面（观众那一面），−150…+150 mm 刻度，±140 软限位三角标，±155 以外斜纹警示区；
+  刻度尺 ×2 段    贴在 2040 前面（观众那一面），−150…+150 mm 刻度，±140 软限位三角标，±150 以外斜纹警示区（限位开关在 150 ± 3 动作）；
                   背面有定位键插进 2040 前槽，保证是直的。分两段是为了光固化打印机放得下（每段 170 mm）
   小车转接板 v2   = v1 + 前沿一片指针，指着刻度尺读小车位置（其余尺寸和 v1 完全一样）
 
@@ -129,13 +129,13 @@ def scale_strip(half):
         if xa <= x <= xb:
             cuts.append(cq.Workplane("XY", origin=(0, 0, S_Z0 + S_T - ENG)).polyline(
                 [(x - 2.2, S_Y[0] + 1.0), (x + 2.2, S_Y[0] + 1.0), (x, S_Y[0] + 4.8)]).close().extrude(ENG + 1))
-    # ±155 以外：斜纹警示区
+    # ±150 以外：斜纹警示区（12-19：限位开关动作 150 ± 3，缓冲柱 157）
     for sgn in (-1, 1):
-        x0 = CENTRE_X + sgn * 155
+        x0 = CENTRE_X + sgn * 150
         if not (xa <= x0 <= xb):
             continue
-        for k in range(0, 8):
-            xs = x0 + sgn * (1.5 + k * 2.0)
+        for k in range(0, 8):  # 15 mm 宽，到 165
+            xs = x0 + sgn * (1.5 + k * 2.4)
             band = cq.Workplane("XY", origin=(0, 0, S_Z0 + S_T - ENG)).polyline(
                 [(xs, S_Y[0] + 1), (xs + 0.7, S_Y[0] + 1), (xs + 0.7 + 6, S_Y[1] - 1), (xs + 6, S_Y[1] - 1)]).close().extrude(ENG + 1)
             cuts.append(band.intersect(box((min(x0, x0 + sgn * 15), max(x0, x0 + sgn * 15)), S_Y, (S_Z0, S_Z0 + S_T + 2))))

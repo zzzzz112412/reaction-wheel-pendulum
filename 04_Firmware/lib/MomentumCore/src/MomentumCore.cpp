@@ -75,6 +75,10 @@ bool Controller::request(Request r, const Measurement& z, const char** why) {
       if (state_ != State::FAULT) state_ = State::SAFE;
       return true;
     case Request::CLEAR:
+      if (state_ == State::FAULT && fabsf(turns_) > limits.maxTurns - 0.5f) {
+        *why = "arm cable wound up: turn the arm back by hand first";
+        return false;
+      }
       if (state_ == State::FAULT) {
         state_ = State::SAFE;
         fault_ = "none";
@@ -98,7 +102,8 @@ bool Controller::request(Request r, const Measurement& z, const char** why) {
       if (!z.zeroValid || !z.pivotOk) { *why = "pivot encoder / ZERO missing"; return false; }
       if (mode_ != Mode::B_CART && !z.focReady) { *why = "run INIT (wheel FOC) first"; return false; }
       if (needsCart() && !z.homed) { *why = "run HOME first"; return false; }
-      if (needsCart() && !z.limitOk) { *why = "limit switch open"; return false; }
+      if (needsCart() && !z.limitOk) { *why = "limit switch / e-stop loop open"; return false; }
+      if (fabsf(turns_) > limits.maxTurns - 0.5f) { *why = "arm cable wound up: turn the arm back by hand"; return false; }
       if (r == Request::DAMP) {
         state_ = State::DAMPING;
         dampT_ = 0.0f;
@@ -204,12 +209,19 @@ Command Controller::balance(const Measurement& z) {
 }
 
 Command Controller::step(const Measurement& z) {
+  // Count whole-arm rotations every period (also while idle, so unwinding by hand is followed).
+  if (z.pivotOk) {
+    if (haveTh_) turns_ += wrapPi(z.theta - prevTh_) / (2.0f * kPi);
+    prevTh_ = z.theta;
+    haveTh_ = true;
+  }
   const bool active = state_ == State::SWINGUP || state_ == State::BALANCE || state_ == State::DAMPING;
   if (active) {
     if (!z.pivotOk) trip("pivot encoder lost");
+    else if (fabsf(turns_) > limits.maxTurns) trip("arm cable wound up");
     else if (mode_ != Mode::B_CART && !z.wheelOk) trip("wheel encoder lost");
     else if (fabsf(z.omega) > limits.wheelTrip && mode_ != Mode::B_CART) trip("wheel too fast");
-    else if (needsCart() && !z.limitOk) trip("limit switch");
+    else if (needsCart() && !z.limitOk) trip("limit switch or e-stop");
     else if (needsCart() && fabsf(z.x) > limits.cartSoft) trip("cart soft limit");
     // At 1 m/s the cart needs 33 mm to stop: trip early enough that it stops before the switch.
     // Queued steps keep running at the current speed for cartLatency before the ramp starts.

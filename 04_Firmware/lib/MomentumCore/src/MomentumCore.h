@@ -79,8 +79,9 @@ struct Limits {
   float cartAccel = 15.0f;        // |u| max
   float cartSpeed = 1.0f;         // |xDot| max (also set in the stepper driver)
   float cartSoft = 0.140f;        // |x| soft limit
-  float cartStop = 0.150f;        // where a braking cart must have stopped by (switches trip at 0.155,
-                                  // the limit seats are 1 mm further out)
+  float cartStop = 0.145f;        // where a braking cart must have stopped by. 12-19: the limit switches
+                                  // (on the cart, pressed by rail-end cams) trip at 0.150 +- 0.003, the rubber
+                                  // bumpers touch at 0.157 and the hard stop is 0.160.
   float brakeAccel = 15.0f;       // m/s^2 the stepper brakes with after a trip (= cartAccel)
   float cartLatency = 0.006f;     // s from a stop command to the belt slowing: step queue (4 ms forward planning)
                                   // + one 2 ms control period. 12-19 external review: the brake prediction ignored it.
@@ -95,6 +96,10 @@ struct Limits {
   float mgl = 0.1195f;            // N m       (V3 arm + Ø85 flywheel)
   float jp = 1.431e-3f;           // kg m^2
   float controlPeriod = 0.002f;   // s, step() rate
+  // The arm cable has ~25 cm of slack: it takes about two full turns of the arm before it pulls tight.
+  // turns() counts whole-arm rotations since power-up (the encoder is absolute, so hand unwinding is
+  // tracked too). Past maxTurns: fault; starting needs |turns| <= maxTurns - 0.5. 12-19 external review #4.
+  float maxTurns = 1.5f;
 };
 
 enum class Request : uint8_t { HOME_DONE, HOME_START, SWING, ARM, STOP, CLEAR, DAMP };
@@ -121,6 +126,10 @@ class Controller {
   bool hangingStill(const Measurement& z) const;
   void trip(const char* why);
 
+  // Arm rotations since power-up (+ = theta increasing). Power up with the cable hanging straight.
+  float turns() const { return turns_; }
+  void resetTurns() { turns_ = 0.0f; }
+
  private:
   Command swingup(const Measurement& z);
   Command balance(const Measurement& z);
@@ -132,6 +141,9 @@ class Controller {
   State state_ = State::SAFE;
   const char* fault_ = "none";
   float dampT_ = 0.0f;
+  float turns_ = 0.0f;
+  float prevTh_ = 0.0f;
+  bool haveTh_ = false;
 };
 
 // ---------------------------------------------------------------- gesture UI
