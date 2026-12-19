@@ -1,0 +1,79 @@
+name: Engineering review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engineering-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  evidence:
+    name: ${{ matrix.check }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [host, firmware, electrical, control, rail, geometry, assembly85, assembly100]
+    env:
+      REVIEW_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      CHECK: ${{ matrix.check }}
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      PYTHONUTF8: '1'
+      PYTHONUNBUFFERED: '1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ env.REVIEW_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - name: Prepare isolated evidence
+        shell: bash
+        run: |
+          mkdir -p review-output
+          test "$(git rev-parse HEAD)" = "$REVIEW_SHA"
+          echo "$REVIEW_SHA" > review-output/commit.txt
+          echo "### $CHECK · $REVIEW_SHA · 工程检查执行记录，实机未放行" >> "$GITHUB_STEP_SUMMARY"
+          case "$CHECK" in
+            firmware) python -m pip install 'platformio>=6.1,<7' ;;
+            control) python -m pip install 'numpy>=2,<3' 'scipy>=1.13,<2' ;;
+            rail|geometry|assembly*)
+              python -m pip install 'cadquery==2.8.0' 'trimesh>=4.5,<5' 'python-fcl>=0.7,<0.8' 'ezdxf>=1.3,<2'
+              ;;
+          esac
+          python -m pip freeze > review-output/environment.txt
+      - name: Check current PR head
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$CHECK" in
+            host)
+              core=04_Firmware/lib/MomentumCore/src
+              g++ -std=c++17 -O2 -I"$core" "$core/MomentumCore.cpp" 04_Firmware/test/host/test_core.cpp -o "$RUNNER_TEMP/original"
+              g++ -std=c++17 -O2 -I"$core" "$core/MomentumCore.cpp" tools/engineering/probes.cpp -o "$RUNNER_TEMP/probes"
+              "$RUNNER_TEMP/probes" | tee review-output/probes.txt
+              python tools/engineering/review.py probes
+              "$RUNNER_TEMP/original" | tee review-output/host.txt
+              ;;
+            firmware)
+              python -m platformio run -d 04_Firmware -e momentum -j 2 2>&1 | tee review-output/build.txt
+              ;;
+            *) python tools/engineering/review.py "$CHECK" 2>&1 | tee review-output/check.txt ;;
+          esac
+      - name: Retain logs and reports
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: review-${{ matrix.check }}-${{ env.REVIEW_SHA }}-${{ github.run_attempt }}
+          path: review-output/
+          retention-days: 14
+          if-no-files-found: error
