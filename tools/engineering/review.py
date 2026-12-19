@@ -88,6 +88,11 @@ def sections():
         table.writerow(["文件", "方向", "坐标1", "坐标2", "本轮交点 mm", "第三轮交点 mm"])
         count = 0
         for file, _, _, axis, a, b, previous in rows:
+            if not (ROOT / file).is_file():  # 改名 / 删除的件：记为变化并要求人工核实，不让整项任务崩溃
+                table.writerow([file, axis, a, b, "文件已不存在", previous])
+                changed.append(f"{Path(file).name}（文件已删除或改名）")
+                count += 1
+                continue
             if file not in meshes:
                 meshes[file] = trimesh.load_mesh(ROOT / file)
             # Intersect the line with triangles via projected barycentric coordinates.
