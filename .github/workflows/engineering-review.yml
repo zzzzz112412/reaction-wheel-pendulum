@@ -70,13 +70,13 @@ jobs:
               ;;
             *) python tools/engineering/review.py "$CHECK" 2>&1 | tee review-output/check.txt ;;
           esac
-      - name: Verify travel package and mounting envelopes
+      - name: Verify print package and fastener fit
         if: matrix.check == 'geometry'
         shell: bash
         run: |
           set -euo pipefail
-          python tools/print_package/travel.py | tee review-output/travel.txt
-          cat review-output/travel.txt >> "$GITHUB_STEP_SUMMARY"
+          (python tools/print_package/fit.py && python tools/print_package/make_print_package.py) | tee review-output/package.txt
+          cat review-output/package.txt >> "$GITHUB_STEP_SUMMARY"
       - name: Retain logs and reports
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6

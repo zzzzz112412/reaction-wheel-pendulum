@@ -21,6 +21,7 @@ X 沿桌沿，Y 向上，Z 指向摆臂（向外）。单位 mm。所有接口�
 from __future__ import annotations
 
 import os
+import math
 import cadquery as cq
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -67,14 +68,21 @@ IDLER_Z = BELT_Z_NEAR - (IDLER_R + 0.69)     # −88.69（0.69 = 带厚 1.38 的
 IDLER_FAR = IDLER_Z - (IDLER_R + 0.69)       # −97.38
 IDLER_Y = (-63.0, -53.0)                     # 两只轴承叠起来 10 mm，中心 = 带中心 −58
 MOTOR_FACE_Y = -50.0            # 电机安装面（轴朝下）
-CHAIN_Z_MOVE, CHAIN_Z_FIX = -108.0, -144.0  # 拖链两条直段中心线（侧躺，弯曲半径 18）
-CHAIN_W, CHAIN_H = 15.0, 13.5   # 10×10 拖链外形（侧躺后 15 在 Y，13.5 在 Z）
+# 第 4 轮收口（Codex PR 25 第 3 条）：10×10 R18 对 7 芯线太急。改 10×15、R38（中心线半径）：
+# 7×0.3 mm² 高柔线外径 ≤ 5.5 → 38 / 5.5 ≈ 6.9 倍，外径 ≤ 5.0 时 7.6 倍。两条直段中心距 = 2R = 76。
+CHAIN_R = 38.0
+CHAIN_Z_MOVE = -108.0
+CHAIN_Z_FIX = CHAIN_Z_MOVE - 2 * CHAIN_R      # −184，定端在驱动座 −X 面伸出的拖链耳上
+CHAIN_W, CHAIN_H = 20.0, 13.5   # 10×15 拖链外形（侧躺后 20 在 Y，13.5 在 Z）
+CHAIN_L = 550.0                 # 拖链长度（买 1 m 截取）
+CHAIN_ENTRY_Z = (-140.0, -132.0)  # 驱动座 −X 面进线口（线从拖链端头沿拖链耳走过来）
 
 # 小车转接板
 PL_X = (-84.0, -6.0)
 PL_Z = (-56.0, -28.0)
 PL_Y = (CAR_TOP, PAY_Y[0])      # −49 … −43，6 mm
 ARM_X = (-30.0, -6.0)
+EAR_EXTRA = 0.6
 PL_EARS_X = ((-124.0, -112.0), (28.0, 40.0))   # 12-19：转接板加长段 + 立耳（电子舱 X ≥ −109.4，轴承座 X ≤ 26）
 ARM_Z = (-115.0, -56.0)
 ARM_Y = (-52.0, -45.0)
@@ -151,12 +159,12 @@ def carriage_plate():
             p = p.cut(cyl_y(x, z, PL_Y[0] + 3.0, PL_Y[1] + 3, M3_HEAD))
     # 12-19（外部评审）：原来 2 × M5 从下面拧进 2020 底槽，但螺钉在导轨正上方，板装上滑块以后下面只剩 5 mm，拧不进去。
     # 改成：板沿 X 加长到 2020 两端没被占的地方（−X 端在电子舱外面，+X 端在轴承座外面），每端前后各一只 4 mm 立耳，
-    # 共 4 × M5×10 各配 0.5 mm 小垫片沿 Z 拧进 2020 前、后侧槽（Y −33）的 T 型螺母，从机器前面 / 背面都拧得到。
+    # 共 4 × M5×10（立耳 4.6 厚，不用垫片）沿 Z 拧进 2020 前、后侧槽（Y −33）的 T 型螺母，从机器前面 / 背面都拧得到。
     # 装配顺序：先用 4 × M3×6 把板拧到滑块上（此时板上面是空的），再把 2020 放上去（底面定位键对槽），最后拧 4 × M5。
     for xe in PL_EARS_X:
         ext = (xe[0], PL_X[0] + 1) if xe[0] < PL_X[0] else (PL_X[1] - 1, xe[1])
         p = p.union(box(ext, PL_Y, PL_Z))                                        # 加长段，和主板同厚、连成一块
-        for zf in ((PL_Z[0], PAY_Z[0]), (PAY_Z[1], PL_Z[1])):                   # 后耳、前耳
+        for zf in ((PL_Z[0] - EAR_EXTRA, PAY_Z[0]), (PAY_Z[1], PL_Z[1] + EAR_EXTRA)):   # 后耳、前耳（第 4 轮收口：外侧各加厚 0.6 → 4.6，M5×10 伸入 5.4）
             ear = box(xe, (PL_Y[0], PAY_Y[1] - 4.0), zf)
             ear = ear.cut(cyl_z((xe[0] + xe[1]) / 2, PAY_Y[1] - 10.0, zf[0] - 1, zf[1] + 1, M5_CL))
             p = p.union(ear)
@@ -251,10 +259,14 @@ def drive_seat():
     # −X 面：拖链固定端（2 × M3）+ 拖链线进线口
     # 拖链定端：2 条 M3 长槽（沿 Y ±4），孔距 2–18 都能装。12-19：槽心改到 Y −76 / −66（原来 −79.5 的槽切出了底面），
     # 并把这一角的盖柱往 +X 挪（原来盖柱正好挡住槽后面放螺母的位置）
-    for yc in (TABLE_Y + 6.0, TABLE_Y + 16.0):
+    # 第 4 轮收口：R38 拖链定端在 Z −184，盒子只到 −150 → −X 面加一片 5 mm 拖链耳（Y 桌面…+20，Z 到定端外 8），
+    # 两条 M3 长槽在耳上，螺母在耳的 +X 面（耳后面空着，手指和扳手都进得去）
+    ear = box((DRV_X[0], DRV_X[0] + 5.0), (TABLE_Y, TABLE_Y + CHAIN_W), (CHAIN_Z_FIX - 8.0, DRV_Z_BOX[0] + 2.4))
+    s = s.union(ear)
+    for yc in (TABLE_Y + 6.0, TABLE_Y + 14.0):
         s = s.cut(cq.Workplane("YZ", origin=(DRV_X[0] - 1, 0, 0)).center(yc, CHAIN_Z_FIX)
-                  .slot2D(3.4 + 8.0, 3.4, 0).extrude(5))
-    s = s.cut(box((DRV_X[0] - 1, DRV_X[0] + 3), (TABLE_Y + 3, TABLE_Y + 15), (CHAIN_Z_FIX + 4, CHAIN_Z_FIX + 12)))
+                  .slot2D(3.4 + 8.0, 3.4, 0).extrude(7))
+    s = s.cut(box((DRV_X[0] - 1, DRV_X[0] + 3), (TABLE_Y + 3, TABLE_Y + 15), CHAIN_ENTRY_Z))
     # +X 面：限位线 / 备用孔 Ø6
     s = s.cut(cyl_x(-70.0, -131.0, DRV_X[1] - 3, DRV_X[1] + 1, 6.0))
     # 盖子的 4 × M3 底孔
@@ -635,7 +647,7 @@ def env_static():
         "惰轮": cyl_y(IDLER_X, IDLER_Z, IDLER_Y[0], IDLER_Y[1], 18.0),
         "G字夹+X": box((285 - 12, 285 + 12), (BASE_Y[1], BASE_Y[1] + 12), (-81.0, -26.0)),
         "G字夹-X": box((-375 - 12, -375 + 12), (BASE_Y[1], BASE_Y[1] + 12), (-81.0, -26.0)),
-        "拖链固定段": box((DRV_X[0] - 230, DRV_X[0]), (TABLE_Y, TABLE_Y + CHAIN_W), (CHAIN_Z_FIX - CHAIN_H / 2, CHAIN_Z_FIX + CHAIN_H / 2)),
+        "拖链固定段": box((DRV_X[0] - 230, DRV_X[0] - 0.2), (TABLE_Y, TABLE_Y + CHAIN_W), (CHAIN_Z_FIX - CHAIN_H / 2, CHAIN_Z_FIX + CHAIN_H / 2)),
     }
     return parts
 
@@ -651,7 +663,26 @@ def env_moving(x):
         "电子舱包络": t(box((-109.4, -34.6), (-41.0, 20.0), (-102.4, -27.0))),  # 实际电子舱 X ≥ −109.4（build_full 用真实模型）
         "轴承座包络": t(box((-26.0, 26.0), (-43.0, 12.0), (-60.0, -3.0))),
     }
+    parts.update(chain_moving(x))
     return parts
+
+
+def chain_moving(x):
+    """拖链动段 + 回环包络（回环以小车一半的速度走）。动端在连接块（X −18 + x），两条直段都朝 −X 伸向回环。
+    a + πR + b = L，a = 定端 − 回环，b = 动端 − 回环 → 回环 X = (定端 + 动端 + πR − L) / 2。"""
+    xm = TAB_X[0] + x
+    xl = (DRV_X[0] + xm + math.pi * CHAIN_R - CHAIN_L) / 2
+    y = (TABLE_Y, TABLE_Y + CHAIN_W)
+    zo, zi = CHAIN_R + CHAIN_H / 2, CHAIN_R - CHAIN_H / 2
+    zc = (CHAIN_Z_MOVE + CHAIN_Z_FIX) / 2
+    ring = cq.Workplane("XZ", origin=(0, y[1], 0)).center(xl, zc).circle(zo).circle(zi).extrude(CHAIN_W)
+    ring = ring.cut(box((xl, xl + zo + 1), (y[0] - 1, y[1] + 1), (zc - zo - 1, zc + zo + 1)))   # 只留 −X 半圈
+    out = {"拖链回环": ring}
+    if xm - xl > 0.5:
+        out["拖链动段"] = box((xl, xm), y, (CHAIN_Z_MOVE - CHAIN_H / 2, CHAIN_Z_MOVE + CHAIN_H / 2))
+    if DRV_X[0] - 230 - xl > 0.5:
+        out["拖链定段延伸"] = box((xl, DRV_X[0] - 230), y, (CHAIN_Z_FIX - CHAIN_H / 2, CHAIN_Z_FIX + CHAIN_H / 2))
+    return out
 
 
 def belt(x):
