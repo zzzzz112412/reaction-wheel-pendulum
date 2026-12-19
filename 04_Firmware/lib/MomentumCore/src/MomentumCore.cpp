@@ -212,7 +212,9 @@ Command Controller::step(const Measurement& z) {
     else if (needsCart() && !z.limitOk) trip("limit switch");
     else if (needsCart() && fabsf(z.x) > limits.cartSoft) trip("cart soft limit");
     // At 1 m/s the cart needs 33 mm to stop: trip early enough that it stops before the switch.
-    else if (needsCart() && fabsf(z.x + z.xDot * fabsf(z.xDot) / (2.0f * limits.brakeAccel)) > limits.cartStop)
+    // Queued steps keep running at the current speed for cartLatency before the ramp starts.
+    else if (needsCart() &&
+             fabsf(z.x + z.xDot * limits.cartLatency + z.xDot * fabsf(z.xDot) / (2.0f * limits.brakeAccel)) > limits.cartStop)
       trip("cart would overrun the end");
   }
   if (state_ == State::FAULT || state_ == State::SAFE || state_ == State::HOMING) return Command();
@@ -256,6 +258,8 @@ UiAction GestureUi::update(const Measurement& z, State s, float dt) {
   return side > 0 ? UiAction::NEXT_MODE : UiAction::GO;
 }
 
+bool faultIsRetryable(const char* why) { return why != nullptr && strcmp(why, "fell over") == 0; }
+
 AutoAction AutoStart::update(Controller& c, const Measurement& z, float dt) {
   const char* why;
   if (c.state() == State::BALANCE) {
@@ -288,6 +292,9 @@ AutoAction AutoStart::update(Controller& c, const Measurement& z, float dt) {
       }
       t_ += dt;
       if (t_ < handsOff) return AutoAction::NONE;
+      // 12-19: only a plain fall may be cleared by a gesture / the demo loop. Limit, overrun, overspeed,
+      // encoder and homing faults need CLEAR from the phone or serial (a person looks first).
+      if (c.state() == State::FAULT && !faultIsRetryable(c.fault())) return giveUp();
       c.request(Request::CLEAR, z, &why);
       step_ = Step::INIT;
       if (wheel && !z.focReady) return AutoAction::DO_INIT;

@@ -91,7 +91,12 @@ def dlqr(Ad, Bd, Q, R):
     return np.linalg.solve(R + Bd.T @ P @ Bd, Bd.T @ P @ Ad)
 
 
-def gains(mode: str):
+LATENCY = 0.006       # s，小车加速度指令从算出来到电机真的执行的延时（FastAccelStepper 前瞻 4 ms + RMT 排队）
+RATE_ALPHA = 0.3      # 固件里 θ' 的一阶滤波系数（momentum_main.cpp kRateAlpha）
+ROBUST_DELAYS = (0, 2, 4, 6, 8)  # 控制周期数：增益要在 0–16 ms 小车延时内都稳定
+
+
+def lqr_gains(mode: str):
     A, B = lin(mode)
     Ad, Bd = c2d(A, B, TS)
     if mode == "B":
@@ -100,9 +105,47 @@ def gains(mode: str):
     else:
         Q = np.diag([1 / (1 * DEG) ** 2, 1 / (30 * DEG) ** 2, 1 / 0.03 ** 2, 1 / 0.3 ** 2, 1 / 60.0 ** 2])
         R = np.diag([1 / 6.0 ** 2, 1 / 3.0 ** 2])
-    K = dlqr(Ad, Bd, Q, R)
-    cl = np.abs(np.linalg.eigvals(Ad - Bd @ K))
-    return K, float(cl.max())
+    return dlqr(Ad, Bd, Q, R)
+
+
+def delayed_radius(mode: str, K, n_delay: int) -> float:
+    """闭环离散系统的最大特征值模：小车指令延时 n_delay 个周期，θ' 按固件那样一阶滤波。
+    状态 = [对象状态, 上一拍 θ 测量, 滤波后的 θ', 延时队列]。< 1 才稳定。"""
+    A, B = lin(mode)
+    Ad, Bd = c2d(A, B, TS)
+    n = Ad.shape[0]
+    N = n + 2 + n_delay
+
+    def step(xa):
+        z = xa[:n].copy()
+        z[1] = (1 - RATE_ALPHA) * xa[n + 1] + RATE_ALPHA * (z[0] - xa[n]) / TS
+        u = -K @ z
+        queue = list(xa[n + 2:]) + [u[0]]
+        u = u.copy()
+        u[0] = queue.pop(0)
+        return np.r_[Ad @ xa[:n] + Bd @ u, z[0], z[1], queue]
+
+    F = np.array([step(e) for e in np.eye(N)]).T
+    return float(np.max(np.abs(np.linalg.eigvals(F))))
+
+
+def gains(mode: str):
+    """抗延时增益（12-19 外部评审 #13）：纯 LQR 增益在零延时下稳定，但小车只要晚 2 ms 执行，
+    模式 B 就发散（最大特征值模 1.024）。这里从 LQR 出发，用 Nelder-Mead 直接最小化
+    0–16 ms 延时下闭环最大特征值模的最坏值。需要 scipy。返回 (K, 最坏模)。"""
+    from scipy.optimize import minimize
+
+    K0 = lqr_gains(mode)
+    shape = K0.shape
+    if mode == "B":
+        K0 = K0 * 0.25  # LQR 太硬，从软一点的地方开始收敛更快
+
+    def worst(k):
+        return max(delayed_radius(mode, k.reshape(shape), d) for d in ROBUST_DELAYS)
+
+    r = minimize(worst, K0.ravel(), method="Nelder-Mead",
+                 options=dict(maxiter=6000, xatol=1e-3, fatol=1e-7, adaptive=True))
+    return r.x.reshape(shape), float(r.fun)
 
 
 @dataclass
@@ -118,9 +161,13 @@ class Result:
     x_end: float
 
 
-def simulate(mode: str, a_swing=6.0, start_deg=180.0, push_at=None, push_dps=0.0, t_max=8.0, dt=2e-4, trace=None):
-    """trace: 传一个 list 进来，每个控制周期追加 (t, θ, x, 飞轮相对角速度)，给动画用。"""
-    K, _ = gains(mode)
+def simulate(mode: str, a_swing=6.0, start_deg=180.0, push_at=None, push_dps=0.0, t_max=8.0, dt=2e-4, trace=None,
+             latency=LATENCY, K=None):
+    """trace: 传一个 list 进来，每个控制周期追加 (t, θ, x, 飞轮相对角速度)，给动画用。
+    latency: 小车加速度指令的执行延时（秒，按控制周期取整）。"""
+    if K is None:
+        K, _ = gains(mode)
+    queue = [0.0] * int(round(latency / TS))
     th, thd, x, xd, w = (start_deg * DEG - 1e-3), 0.0, 0.0, 0.0, 0.0
     phase = "pump" if abs(start_deg) > 25 else "balance"
     t, t_next, t_catch = 0.0, 0.0, (0.0 if phase == "balance" else None)
@@ -137,7 +184,8 @@ def simulate(mode: str, a_swing=6.0, start_deg=180.0, push_at=None, push_dps=0.0
             pushed = True
         if t >= t_next - 1e-12:
             meas = round((a_up / DEG) / ps.AS5600_STEP_DEG) * ps.AS5600_STEP_DEG * DEG
-            rate = thd if prev is None else rate + 0.3 * ((meas - prev) / TS - rate)
+            d_meas = (meas - prev + math.pi) % (2 * math.pi) - math.pi if prev is not None else 0.0  # 过 ±180° 时别跳
+            rate = thd if prev is None else rate + RATE_ALPHA * (d_meas / TS - rate)
             prev = meas
             if phase == "pump":
                 if abs(a_up) < 25 * DEG:
@@ -156,29 +204,31 @@ def simulate(mode: str, a_swing=6.0, start_deg=180.0, push_at=None, push_dps=0.0
                 u = float(v[0])
                 U = float(max(-U_WHEEL, min(U_WHEEL, v[1]))) if mode == "C" else 0.0
             u = max(-A_MAX, min(A_MAX, u))
-            if (xd >= V_MAX and u > 0) or (xd <= -V_MAX and u < 0):
-                u = 0.0
+            queue.append(u)
+            u = queue.pop(0)  # 电机执行的是 latency 之前算出来的指令
             t_next += TS
             if trace is not None:
                 trace.append((t, th, x, w))
+
+        ua = 0.0 if (xd >= V_MAX and u > 0) or (xd <= -V_MAX and u < 0) else u
 
         def f(s_):
             th_, thd_, w_ = s_
             tau = A_MOT * (U - KT * w_) if (mode == "C" and phase == "balance") else 0.0  # 起摆时飞轮驱动关断
             fr = TAU_F * math.tanh(thd_ / 0.01)
-            thdd = (MGL * math.sin(th_) - ML * u * math.cos(th_) - tau - fr) / JP
+            thdd = (MGL * math.sin(th_) - ML * ua * math.cos(th_) - tau - fr) / JP
             return np.array([thd_, thdd, tau / IW - thdd])
 
         y = np.array([th, thd, w])
         k1 = f(y); k2 = f(y + dt / 2 * k1); k3 = f(y + dt / 2 * k2); k4 = f(y + dt * k3)
         thdd = k1[1]
         th, thd, w = y + dt / 6 * (k1 + 2 * k2 + 2 * k3 + k4)
-        xd += u * dt
+        xd += ua * dt
         x += xd * dt
         t += dt
         # 皮带拉力 = 小车加速 + 摆对转轴的水平力
-        F = M_CART * u + M_PEND * u + ML * (thdd * math.cos(th) - thd ** 2 * math.sin(th))
-        x_pk, v_pk, a_pk, f_pk = max(x_pk, abs(x)), max(v_pk, abs(xd)), max(a_pk, abs(u)), max(f_pk, abs(F))
+        F = M_CART * ua + M_PEND * ua + ML * (thdd * math.cos(th) - thd ** 2 * math.sin(th))
+        x_pk, v_pk, a_pk, f_pk = max(x_pk, abs(x)), max(v_pk, abs(xd)), max(a_pk, abs(ua)), max(f_pk, abs(F))
         if abs(x) > X_HARD:
             return Result(False, f"撞硬限位 x={x*1000:.0f} mm", t_catch or -1, x_pk, v_pk, a_pk, f_pk, float("nan"), x)
         a_up = (th + math.pi) % (2 * math.pi) - math.pi

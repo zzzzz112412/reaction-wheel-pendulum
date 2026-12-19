@@ -11,6 +11,10 @@ using namespace mc;
 
 static const double MGL = 0.119476, JP = 1.43089e-3, IW = 5.32101e-5, ML = 0.012179;  // V3 arm + Ø85 flywheel
 static const double A_MOT = 0.0115749, KT = 0.0954930, TAU_F = 1.5e-3;
+// Stepper latency: the cart executes the acceleration computed this many control periods earlier
+// (FastAccelStepper forward planning 4 ms + RMT queue). 12-19 external review #13.
+static int gLatencySteps = 3;
+static double gTailAccelMax = 0;  // max |cart accel| actually executed in the last second of sim()
 static const double TS = 0.002, DT = 2e-4, Q = 0.087890625 * M_PI / 180.0;
 
 struct Plant {
@@ -48,6 +52,8 @@ static Run sim(Controller& c, Mode m, double th0, Request req, bool cart, double
   Run r;
   Command cmd;
   double tailSq = 0; int tailN = 0; bool pushed = false;
+  double uq[64] = {0}; int uqHead = 0; double uExec = 0;  // latency ring buffer
+  gTailAccelMax = 0;
   for (double t = 0, tn = 0; t < tEnd; t += DT) {
     if (pushAt >= 0 && !pushed && t >= pushAt) { p.thd += pushDps * M_PI / 180; pushed = true; }
     if (t >= tn - 1e-12) {
@@ -57,10 +63,13 @@ static Run sim(Controller& c, Mode m, double th0, Request req, bool cart, double
       State before = c.state();
       cmd = c.step(z);
       if (before == State::SWINGUP && c.state() == State::BALANCE) r.tCatch = t;
+      uq[(uqHead + gLatencySteps) % 64] = cmd.cartEnable ? cmd.cartAccel : 0.0;
+      uExec = uq[uqHead]; uq[uqHead] = 0; uqHead = (uqHead + 1) % 64;
       tn += TS;
     }
-    double u = cmd.cartEnable ? cmd.cartAccel : -40 * p.xd;  // disabled stepper: stops quickly
+    double u = cmd.cartEnable ? uExec : -40 * p.xd;  // disabled stepper: stops quickly
     if (!cart) u = 0;
+    if (t > tEnd - 1.0) gTailAccelMax = std::fmax(gTailAccelMax, std::fabs(u));
     auto f = [&](double th, double thd, double w, double out[3]) {
       double tau = cmd.wheelEnable ? A_MOT * (cmd.wheelVolt - KT * w) : 0.0;
       double fr = TAU_F * std::tanh(thd / 0.01);
@@ -81,7 +90,8 @@ static Run sim(Controller& c, Mode m, double th0, Request req, bool cart, double
   }
   r.end = c.state();
   r.thRms = std::sqrt(tailSq / tailN) * 180 / M_PI;
-  r.balanced = r.end == State::BALANCE && r.thRms < 1.0;
+  // 1.5 deg: pivot friction + AS5600 steps leave a slow (~0.9 s) +-1.4 deg sway with the delay-robust gains.
+  r.balanced = r.end == State::BALANCE && r.thRms < 1.5;
   return r;
 }
 
@@ -190,6 +200,21 @@ int main() {
     std::printf("  A ARM at 3 deg + 40 deg/s push: end %s, |x|max %.1f mm, rms %.2f deg\n", stateName(r.end), r.xMax * 1e3, r.thRms);
     check(r.balanced && r.xMax < 0.002, "mode A balances on the rail with the cart held");
   }
+  {  // delay robustness (12-19 external review #13): 12 ms of stepper latency, B must stay calm
+    gLatencySteps = 6;
+    Controller c;
+    Run r = sim(c, Mode::B_CART, 2 * M_PI / 180, Request::ARM, true, 5.0, 1.0, 40);
+    std::printf("  B with 12 ms latency: end %s, rms %.2f deg, last-second |u|max %.1f m/s^2\n", stateName(r.end), r.thRms, gTailAccelMax);
+    check(r.balanced && gTailAccelMax < 5.0, "mode B balances calmly with 12 ms stepper latency");
+    Controller old;
+    const float kOld[4] = {-381.9f, -27.5f, -175.7f, -116.8f};  // pre-12-19 pure LQR gains
+    for (int i = 0; i < 4; ++i) old.gains.kB[i] = kOld[i];
+    Run ro = sim(old, Mode::B_CART, 2 * M_PI / 180, Request::ARM, true, 5.0, 1.0, 40);
+    std::printf("  (old LQR gains, same latency: last-second |u|max %.1f m/s^2)\n", gTailAccelMax);
+    check(gTailAccelMax > 10.0, "old LQR gains chatter at the accel limit with latency (model sanity)");
+    (void)ro;
+    gLatencySteps = 3;
+  }
   {
     Controller c;
     Run r = sim(c, Mode::B_CART, 0.0, Request::ARM, true, 5.0, 2.0, 80);
@@ -223,6 +248,15 @@ int main() {
     c.step(z);
     check(c.state() == State::FAULT && std::string(c.fault()) == "cart would overrun the end",
           "fast cart near the end trips before the soft limit (braking distance)");
+    c.request(Request::CLEAR, z, &why);
+    z.x = 0.0; z.xDot = 0.0;
+    check(c.request(Request::SWING, z, &why), "swing accepted again");
+    z.x = 0.112; z.xDot = 1.0;  // 112 + 33.3 = 145.3 < 150 without latency, + 6 mm of queued steps = 151.3
+    c.step(z);
+    check(c.state() == State::FAULT && std::string(c.fault()) == "cart would overrun the end",
+          "brake prediction includes the step-queue latency");
+    check(faultIsRetryable("fell over") && !faultIsRetryable("limit switch") && !faultIsRetryable("cart would overrun the end"),
+          "only a fall may be cleared by a gesture / the demo loop");
   }
   {  // gesture UI
     GestureUi ui;

@@ -43,7 +43,8 @@ def motor_hood():
     ho = hi + WALL
     y0, y_in, y1 = R.MOTOR_FACE_Y, MOTOR_TOP_Y + 1.5, MOTOR_TOP_Y + 1.5 + TOP
     outer = _octo_prism(cx - ho, cx + ho, cz - ho, cz + ho, FACET, y0, y1)
-    inner = _octo_prism(cx - hi, cx + hi, cz - hi, cz + hi, FACET - WALL * (math.sqrt(2) - 1), y0 - 1, y_in)
+    # 内腔四角倒角 2.0（12-19：原来 3.67，比 NEMA17 机身的角倒角小的电机会顶住；2.0 时机身角倒角 ≥ 1.3 就能进）
+    inner = _octo_prism(cx - hi, cx + hi, cz - hi, cz + hi, 2.0, y0 - 1, y_in)
     h = outer.cut(inner)
     try:
         h = h.faces(">Y").edges().chamfer(1.6)
@@ -148,7 +149,10 @@ def scale_strip(half):
 def carriage_plate_v2():
     p = R.carriage_plate()
     x = CENTRE_X
-    zf0, zf1 = S_Z0 + S_T + 0.5, R.PL_Z[1] + 0.5   # 指针片在刻度尺前面 0.5 mm，Z −29.5 … −27.5
+    # 12-19：指针片原来在 Z −29.5…−27.5，往下经过 MGN12H 滑块前面（滑块前沿 Z −28.5）时和滑块重叠 1 mm（新加的静态检查查出来的）。
+    # 挪到滑块前面 0.5 mm：Z −28.0…−26.0，离刻度尺 2 mm。
+    zf0 = R.CAR_W / 2 - 42 + 0.5
+    zf1 = zf0 + 2.0
     tip = S_Y[1] + 1.5                             # 指针尖离刻度尺上沿 1.5 mm
     fin = cq.Workplane("XY", origin=(0, 0, zf0)).polyline(
         [(x - 5, R.PL_Y[1]), (x + 5, R.PL_Y[1]), (x + 5, R.PL_Y[0] - 4), (x, tip), (x - 5, R.PL_Y[0] - 4)]).close().extrude(zf1 - zf0)
@@ -161,30 +165,34 @@ def carriage_plate_v2():
 # 垫块：上板压在 2040 顶面并用 2 × M5 拧进顶面后槽（Z −62）的 T 型螺母；后半段是实心脚，坐在桌面上，
 # 顶面一直延伸到 Z −128。钳口落在 Z −40 … −125 任何地方都能把 2040 压住，不用量夹子。
 FC_W = 30.0                    # 垫块 X 宽
-FC_TOP = -52.0                 # 垫块顶面（2040 顶面 −62 上面 10 mm）
-FC_Z = (-128.0, -33.0)         # 前沿离桌沿 1 mm
+# 12-19（外部评审）：①原来脚和压板之间隔着 0.4 mm，是两块不相连的实体；②右垫块的脚（Z 到 −128）伸进驱动座电控盒（Z −150…−112），
+# F 夹钳口也压在电控盒盖（顶面 Y −47）上。改：脚只到 Z −110（离电控盒 2 mm），顶面升到 Y −44（比盒盖高 3 mm，钳口从盒盖上方过去），
+# 型材后面加一段实心桥把脚和压板连成一体。F 夹开口要 ≥ 160（桌 118 + 2040 20 + 垫块 18 + 钳口垫）。
+FC_TOP = -44.0                 # 垫块顶面（2040 顶面 −62 上面 18 mm）
+FC_Z = (-110.0, -33.0)         # 前沿离桌沿 1 mm；后沿离驱动座电控盒 2 mm
 FC_X = (-375.0, 290.0)         # 两个夹子的位置（+X 比 V4 的 CLAMP_X 再往外 5 mm，离摆远一点；垫块外沿和 2040 端面齐）
 
 
 def clamp_pad(xc):
     x = (xc - FC_W / 2, xc + FC_W / 2)
     p = box(x, (R.BASE_Y[1], FC_TOP), (R.BASE_Z[0], FC_Z[1]))           # 压在 2040 上的板
-    p = p.union(box(x, (R.TABLE_Y, FC_TOP), (FC_Z[0], R.BASE_Z[0] - 0.4)))  # 坐在桌面上的脚
+    p = p.union(box(x, (R.TABLE_Y, FC_TOP), (FC_Z[0], R.BASE_Z[0] - 0.4)))  # 坐在桌面上的脚（和型材后面留 0.4）
+    p = p.union(box(x, (R.BASE_Y[1], FC_TOP), (FC_Z[0], R.BASE_Z[0] + 1.0)))  # 型材顶面以上的桥，把脚和压板连成一块
     # 底面定位键插进 2040 顶面后槽（槽口 6.2，键 5.8 × 2）
     p = p.union(box((x[0] + 3, x[1] - 3), (R.BASE_Y[1] - 2.0, R.BASE_Y[1]), (R.SLOT_ACC_Z - 2.9, R.SLOT_ACC_Z + 2.9)))
     p = R.chamfer_all(p, 0.8)
     for dx in (-8.0, 8.0):
         p = p.cut(cyl_y(xc + dx, R.SLOT_ACC_Z, R.BASE_Y[1] - 3, FC_TOP + 1, R.M5_CL))
-        p = p.cut(cyl_y(xc + dx, R.SLOT_ACC_Z, FC_TOP - 4.0, FC_TOP + 1, R.M5_HEAD))
+        p = p.cut(cyl_y(xc + dx, R.SLOT_ACC_Z, R.BASE_Y[1] + 6.0, FC_TOP + 1, R.M5_HEAD))   # 沉孔到只剩 6 mm，M5×10 仍够长
     # 脚底掏空省料（留 2.5 壁），顶面压钳口的地方保持实心 5 mm
     p = p.cut(box((x[0] + 2.5, x[1] - 2.5), (R.TABLE_Y - 1, FC_TOP - 5.0), (FC_Z[0] + 2.5, R.BASE_Z[0] - 3.0)))
     # 顶面 3 道防滑浅槽（0.6 深），也是和电机罩一样的横纹
-    for z in (-120.0, -105.0, -90.0):
+    for z in (-100.0, -90.0, -80.0):
         p = p.cut(box((x[0] - 1, x[1] + 1), (FC_TOP - 0.6, FC_TOP + 1), (z - 0.6, z + 0.6)))
     return p
 
 
-def fclamp_env(xc, throat=80.0, bar=(20.0, 8.0)):
+def fclamp_env(xc, throat=70.0, bar=(20.0, 8.0)):
     """F 夹近似外形（查干涉用，不打印）：固定钳口朝上，导杆贴桌沿外面竖着，丝杆手柄在桌面下面。
     导杆按最坏情况放：20 mm 那一边沿 Z（离桌沿往外 20 mm）。"""
     bz0 = R.BASE_Z[1] + 1.0                                 # 导杆内面离桌沿 1 mm

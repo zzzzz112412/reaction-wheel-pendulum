@@ -50,10 +50,13 @@ struct Gains {
   // Mode A:  U = kA . [theta, thetaDot, omega]
   float kA[3] = {52.13f, 5.347f, 0.1333f};   // Ø85 flywheel (calc/flywheel_small_study.py)
   // Mode B:  u = -kB . [theta, thetaDot, x, xDot]
-  float kB[4] = {-381.9f, -27.5f, -175.7f, -116.8f};
+  // B/C are delay-robust (12-19 external review): stable with 0-24 ms of stepper latency in the linear
+  // model incl. the thetaDot filter; the old pure-LQR gains went unstable from 2 ms and chattered at the
+  // 15 m/s^2 limit. calc/cart_sim.py gains() / flywheel_small_study.py, Ø85 flywheel.
+  float kB[4] = {-51.2f, -5.3f, -64.1f, -23.8f};
   // Mode C:  [u, U] = -kC . [theta, thetaDot, x, xDot, omega]
-  float kC[2][5] = {{-287.4f, -14.67f, 46.87f, -18.81f, -0.1856f},
-                    {-86.05f, -6.216f, -95.99f, -32.29f, -0.1141f}};
+  float kC[2][5] = {{-38.88f, -4.751f, 41.88f, -26.32f, -0.1779f},
+                    {-71.29f, -6.772f, -156.0f, -40.3f, -0.1553f}};
   // Swing-up
   float swingAccel = 6.0f;     // m/s^2, cart pumping (B, C)
   float swingVolt = 6.5f;      // V, wheel pumping (A): gentle, ~5 pumps, ~3.5 s with the Ø85 wheel
@@ -79,6 +82,8 @@ struct Limits {
   float cartStop = 0.150f;        // where a braking cart must have stopped by (switches trip at 0.155,
                                   // the limit seats are 1 mm further out)
   float brakeAccel = 15.0f;       // m/s^2 the stepper brakes with after a trip (= cartAccel)
+  float cartLatency = 0.006f;     // s from a stop command to the belt slowing: step queue (4 ms forward planning)
+                                  // + one 2 ms control period. 12-19 external review: the brake prediction ignored it.
   float catchAngle = 0.436f;      // 25 deg: swing-up -> balance
   float tripAngle = 0.524f;       // 30 deg: balance fault
   float armAngle = 0.140f;        // 8 deg: manual ARM from hand-held upright
@@ -189,6 +194,8 @@ class AutoStart {
   int retries_ = 0;
 };
 
+// True only for faults a gesture or the demo loop may clear by itself ("fell over").
+bool faultIsRetryable(const char* why);
 float clampf(float v, float lo, float hi);
 float wrapPi(float a);
 

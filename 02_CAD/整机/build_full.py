@@ -87,6 +87,8 @@ def build():
     add("惰轮", st["惰轮"], "fixed", "steel")
     add("驱动座", R.drive_seat(), "fixed", "resin")
     add("驱动座盖", R.drive_lid(), "fixed", "resin")
+    add("电机板", R.motor_plate(), "fixed", "resin")
+    add("电机轴", st["电机轴"], "fixed", "steel")
     add("电机罩", RC.motor_hood(), "fixed", "resin")
     add("刻度尺-X", RC.scale_strip(-1), "fixed", "resin")
     add("刻度尺+X", RC.scale_strip(+1), "fixed", "resin")
@@ -132,7 +134,7 @@ MATED = {
         ("MGN12H滑块", "MGN12导轨"), ("MGN12导轨", "2040导轨座"), ("2040导轨座", "桌面"), ("2040导轨座", "F夹垫块+X"),
         ("2040导轨座", "F夹垫块-X"), ("F夹+X", "F夹垫块+X"), ("F夹-X", "F夹垫块-X"), ("F夹+X", "桌面"), ("F夹-X", "桌面"),
         ("驱动座", "2040导轨座"), ("驱动座", "桌面"), ("驱动座", "驱动座盖"), ("驱动座", "42步进"), ("42步进", "带轮"),
-        ("驱动座", "带轮"), ("惰轮座", "惰轮"), ("惰轮座", "2040导轨座"), ("惰轮座", "桌面"), ("限位座+X", "2040导轨座"),
+        ("驱动座", "带轮"), ("电机板", "42步进"), ("电机板", "驱动座"), ("电机板", "电机罩"), ("电机轴", "带轮"), ("电机轴", "42步进"), ("惰轮座", "惰轮"), ("惰轮座", "2040导轨座"), ("惰轮座", "桌面"), ("限位座+X", "2040导轨座"),
         ("限位座-X", "2040导轨座"), ("拖链固定段", "桌面"), ("拖链固定段", "驱动座"), ("F夹垫块+X", "桌面"),
         ("F夹垫块-X", "桌面"), ("F夹+X", "2040导轨座"), ("F夹-X", "2040导轨座"), ("驱动座盖", "42步进"),
         ("电机罩", "42步进"), ("电机罩", "驱动座"), ("刻度尺-X", "2040导轨座"), ("刻度尺+X", "2040导轨座"), ("刻度尺-X", "刻度尺+X"),
@@ -177,7 +179,55 @@ def sweep(M):
     return best
 
 
-def report(best):
+# 设计上就有的过盈 / 插入（不算干涉）：型材按实心方块画，插进槽里的定位键、挤压筋会算出重叠体积
+DESIGNED_OVERLAP = {
+    frozenset(("摆臂", "走线槽盖")): "导轨挤压凸点（名义过盈 0.2）",
+    frozenset(("2020小车段", "型材端盖+X")): "十字销插进型材中心孔",
+    frozenset(("2020小车段", "型材端盖-X")): "十字销插进型材中心孔",
+    frozenset(("2020小车段", "滑块转接板")): "定位键插进 2020 底槽",
+    frozenset(("2040导轨座", "刻度尺-X")): "定位键插进 2040 槽",
+    frozenset(("2040导轨座", "刻度尺+X")): "定位键插进 2040 槽",
+    frozenset(("2040导轨座", "F夹垫块+X")): "定位键插进 2040 顶面槽",
+    frozenset(("2040导轨座", "F夹垫块-X")): "定位键插进 2040 顶面槽",
+    frozenset(("42步进", "电机罩")): "4 条挤压筋（名义过盈 0.2）",
+}
+
+
+def static_check():
+    """固定件之间（以及小车停在 x = 0、摆竖直时所有零件之间）的实体重叠体积。
+    sweep() 只查运动件对其他零件；12-19 外部评审指出右 F 夹垫块和驱动座重叠没被发现，所以加这一项。
+    配合面贴在一起的重叠体积是 0，不影响；超过 0.5 mm³ 就算干涉（包括 MATED 里的配对，防止“装进去”变成“穿进去”）。
+    另外每个打印件必须是 1 个连通实体（F 夹垫块曾经是断开的两块）。"""
+    names = list(PARTS)
+    # 外购件近似外形本来就套在一起的（螺栓压进铜环孔、轴穿轴承……按名义尺寸画会有少量重叠），只查非配合的
+    bad, solids = [], []
+    for n in names:
+        if PARTS[n]["mat"] == "resin":
+            k = len(PARTS[n]["shape"].solids().vals())
+            if k != 1:
+                solids.append((n, k))
+    bb = {n: PARTS[n]["shape"].val().BoundingBox() for n in names}
+
+    def ov(a, b):
+        A, B = bb[a], bb[b]
+        return (A.xmin < B.xmax and B.xmin < A.xmax and A.ymin < B.ymax and B.ymin < A.ymax and A.zmin < B.zmax and B.zmin < A.zmax)
+    for i, a in enumerate(names):
+        for b in names[i + 1:]:
+            if not ov(a, b):
+                continue
+            mated = frozenset((a, b)) in MATED
+            if mated and PARTS[a]["mat"] != "resin" and PARTS[b]["mat"] != "resin":
+                continue
+            try:
+                v = PARTS[a]["shape"].val().intersect(PARTS[b]["shape"].val()).Volume()
+            except Exception:
+                continue
+            if v > 0.5 and frozenset((a, b)) not in DESIGNED_OVERLAP:
+                bad.append((a, b, v, mated))
+    return bad, solids
+
+
+def report(best, static=None):
     rows = sorted(((d, a, b, w) for (a, b), (d, w) in best.items()), key=lambda r: r[0])
     # 每个运动件只列最近的那个
     seen, lines = set(), []
@@ -188,15 +238,24 @@ def report(best):
         flag = "❌ 干涉" if d <= 0.0 else ("⚠️ < 2 mm" if d < 2.0 else "✓")
         lines.append(f"| {a} | {b} | {d:.1f} mm | {w} | {flag} |")
     bad = [r for r in rows if r[0] <= 0.0]
+    sbad, solids = static if static else ([], [])
+    stxt = ["", "## 静态检查：零件之间的实体重叠（小车 x = 0、摆竖直，含固定件之间）", ""]
+    if sbad or solids:
+        stxt += [f"- ❌ {a} ↔ {b}：重叠 {v:.1f} mm³{'（配合件，但穿进去了）' if m else ''}" for a, b, v, m in sbad]
+        stxt += [f"- ❌ 打印件 {n} 是 {k} 块不相连的实体" for n, k in solids]
+    else:
+        stxt += ["- ✓ 没有重叠；所有打印件都是 1 个连通实体。"]
+    stxt += ["", "设计上就有的插入 / 过盈（型材按实心方块画，所以会算出重叠体积，不算干涉）："] + [
+        f"- {' ↔ '.join(sorted(k))}：{v}" for k, v in DESIGNED_OVERLAP.items()]
     txt = ["# 整机干涉检查（真实几何，自动生成）", "",
            "由 `build_full.py` 生成：V4 外观件 + 电子舱 + 导轨打印件都用真实模型（不是包络），外购件（电机、轴承、导轨、滑块、"
-           "F 夹（按开口 150、喉深 80、导杆 20 × 8 的最坏情况画）、V4 板元件）是按尺寸画的近似外形。小车 x = −155…+155（每 10 mm，含硬限位），每个位置摆转一整圈（每 10°）。"
+           "F 夹（按开口 160、喉深 70、导杆 20 × 8 的最坏情况画）、V4 板元件）是按尺寸画的近似外形。小车 x = −155…+155（每 10 mm，含硬限位），每个位置摆转一整圈（每 10°）。"
            "本来就贴在一起的配合面（轴在轴承里、零件坐在型材上……）不算。", "",
            f"**结果：{'有 %d 处干涉' % len(bad) if bad else '没有干涉'}。**", "",
-           "| 运动件 | 最近的零件 | 最小间隙 | 出现在 | |", "|---|---|---|---|---|"] + lines
+           "| 运动件 | 最近的零件 | 最小间隙 | 出现在 | |", "|---|---|---|---|---|"] + lines + stxt
     open(os.path.join(HERE, "整机_干涉检查.md"), "w", encoding="utf-8").write("\n".join(txt) + "\n")
     print("\n".join(txt))
-    return bad
+    return bad + sbad + solids
 
 
 def glb(M, x=40.0, deg=0.0):
@@ -220,9 +279,15 @@ def glb(M, x=40.0, deg=0.0):
 
 if __name__ == "__main__":
     build()
+    if "--static-only" in sys.argv:
+        st = static_check()
+        print("static:", st)
+        sys.exit(1 if (st[0] or st[1]) else 0)
     M = meshes()
     print("meshed", len(M), "parts")
     glb(M)
+    st = static_check()
+    print("static:", st)
     if "--no-sweep" not in sys.argv:
-        bad = report(sweep(M))
+        bad = report(sweep(M), st)
         sys.exit(1 if bad else 0)
