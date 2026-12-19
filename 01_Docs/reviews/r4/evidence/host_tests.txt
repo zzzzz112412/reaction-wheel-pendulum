@@ -84,6 +84,7 @@ PASS  HOME: a short -X wire break in mid-seek is not taken for the switch (two t
   stepper never reports stopped: stopped (the 4 mm test move did not finish)
 PASS  HOME: a test move that never ends fails (no endless busy)
 PASS  HOME refused without ZERO
+PASS  HOME: jitter across the +-pi seam at the bottom counts as still (direction test starts)
 PASS  JOG is a state of its own (not READY, so nothing stops it)
 PASS  JOGGING survives a control step
 PASS  a jog past the soft limit trips

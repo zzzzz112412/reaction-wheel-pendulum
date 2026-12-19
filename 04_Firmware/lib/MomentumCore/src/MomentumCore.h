@@ -247,7 +247,7 @@ class Homing {
   Op fail(const char* why) { why_ = why; step_ = Step::IDLE; return Op::FAIL; }
   Op go(Step s, Op op) { step_ = s; t_ = 0.0f; return op; }
   Step step_ = Step::IDLE;
-  float t_ = 0.0f, th0_ = 0.0f, dMin_ = 0.0f, dMax_ = 0.0f, wMin_ = 0.0f, wMax_ = 0.0f, wT_ = 0.0f;
+  float t_ = 0.0f, th0_ = 0.0f, dMin_ = 0.0f, dMax_ = 0.0f, wMin_ = 0.0f, wMax_ = 0.0f, wT_ = 0.0f, wRef_ = 0.0f;
   float x0_ = 0.0f, x1_ = 0.0f, x2_ = 0.0f, xr_ = 0.0f;
   bool issued_ = false, released_ = false;
   const char* why_ = "";

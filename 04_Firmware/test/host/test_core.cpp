@@ -529,6 +529,18 @@ int main() {
       z.zeroValid = false; z.pivotOk = true; z.theta = M_PI;
       check(!h.start(z, 0.35f, &w), "HOME refused without ZERO");
     }
+    {  // Round-4 Codex review: hanging sits on the +-pi seam; 0.09 deg jitter across it must count as still
+      Homing h; Measurement z; const char* w;
+      z.zeroValid = z.pivotOk = z.plusOk = z.minusOk = true; z.theta = wrapPi(float(M_PI) + 0.000767f);
+      bool started = h.start(z, 0.35f, &w), dirTest = false;
+      for (int i = 0; i < 7500 && !dirTest; ++i) {  // 15 s at 2 ms
+        z.theta = wrapPi(float(M_PI) + ((i / 50) % 2 ? -0.000767f : 0.000767f));
+        Homing::Op op = h.update(z, false, false, 0.002f);
+        if (op == Homing::Op::FAIL) break;
+        dirTest = (op == Homing::Op::DIR_TEST);
+      }
+      check(started && dirTest, "HOME: jitter across the +-pi seam at the bottom counts as still (direction test starts)");
+    }
   }
   {  // JOG, PULSE, loop-late, swing timeout, STOP disarms the demo loop
     Controller c; Measurement z; const char* why;

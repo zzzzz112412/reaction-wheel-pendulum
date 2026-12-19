@@ -421,7 +421,8 @@ bool Homing::start(const Measurement& z, float hangRate, const char** why) {
   }
   step_ = Step::STILL;
   t_ = wT_ = 0.0f;
-  wMin_ = wMax_ = z.theta;
+  wRef_ = z.theta;   // window reference: deviations are wrapped against it (hanging sits at +-pi)
+  wMin_ = wMax_ = 0.0f;
   x0_ = z.x;
   released_ = issued_ = false;
   return true;
@@ -442,12 +443,15 @@ Homing::Op Homing::update(const Measurement& z, bool running, bool rejected, flo
       // Wait until theta stays inside stillRange for stillTime (> half a period): amplitude < 0.17 deg.
       if (!z.pivotOk) return fail("pivot encoder lost before the direction test");
       if (!z.minusOk) return fail("-X switch opened before the direction test");
-      if (z.theta < wMin_) wMin_ = z.theta;
-      if (z.theta > wMax_) wMax_ = z.theta;
-      if (wMax_ - wMin_ > stillRange) { wMin_ = wMax_ = z.theta; wT_ = 0.0f; }
+      // Round-4 Codex review: theta is wrapped to +-pi and hanging IS +-pi, so compare wrapped deviations from a
+      // window reference, never raw theta (a 0.1 deg jitter across the seam looked like a 2 pi swing).
+      const float w = wrapPi(z.theta - wRef_);
+      if (w < wMin_) wMin_ = w;
+      if (w > wMax_) wMax_ = w;
+      if (wMax_ - wMin_ > stillRange) { wRef_ = z.theta; wMin_ = wMax_ = 0.0f; wT_ = 0.0f; }
       wT_ += dt;
       if (wT_ >= stillTime) {
-        th0_ = 0.5f * (wMin_ + wMax_);
+        th0_ = wrapPi(wRef_ + 0.5f * (wMin_ + wMax_));
         dMin_ = dMax_ = 0.0f;
         x0_ = z.x;
         return go(Step::DIR_TEST, Op::DIR_TEST);
