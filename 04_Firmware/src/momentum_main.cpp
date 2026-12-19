@@ -93,6 +93,9 @@ Tunable tunables[] = {
     {"catchDeg", &ctl.limits.catchAngle, RAD_TO_DEG}, {"tripDeg", &ctl.limits.tripAngle, RAD_TO_DEG},
     {"wheelVolt", &ctl.limits.wheelVolt, 1}, {"cartAccel", &ctl.limits.cartAccel, 1},
     {"cartSpeed", &ctl.limits.cartSpeed, 1},
+    // Pendulum model used by the mode-A energy pump. Defaults = main design (V3); the all-metal
+    // fallback build (01_Docs/Fallback_Minimal.md) sets mgl 0.1597 / jp 0.001911.
+    {"mgl", &ctl.limits.mgl, 1}, {"jp", &ctl.limits.jp, 1},
 };
 constexpr int kTunables = sizeof(tunables) / sizeof(tunables[0]);
 float tunableDefaults[kTunables];

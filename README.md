@@ -29,6 +29,7 @@
 | **装配** | 摆和轴承座：[Christmas_Build_Kit.md](01_Docs/Christmas_Build_Kit.md) 第 6 节；导轨：[Rail_Interface.md](01_Docs/Rail_Interface.md) 第 4 节；电子舱：[Electronics_Enclosure.md](01_Docs/Electronics_Enclosure.md) 第 5 节 |
 | **接线** | [Wiring_Guide.md](01_Docs/Wiring_Guide.md)（接线总图、24 V 电源链、急停链、GX12 7 芯定义、上电顺序） |
 | **怎么用** | [Operation_Guide.md](01_Docs/Operation_Guide.md)（手机网页、手势、灯条、演示循环、安全） |
+| **保底版（不用打印）** | 全成品件 + 3 块激光切割金属板，只做固定底座起摆 + 平衡，电子件全复用：[Fallback_Minimal.md](01_Docs/Fallback_Minimal.md)（清单、DXF、装配、接线、固件设置） |
 | **整机 3D 模型** | [02_CAD/整机/整机_总装.glb](02_CAD/整机/整机_总装.glb)（Windows 自带的 3D 查看器能直接打开）；干涉检查结果 [整机_干涉检查.md](02_CAD/整机/整机_干涉检查.md) |
 | **造型规则** | [Design_Language.md](01_Docs/Design_Language.md) |
 
