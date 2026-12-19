@@ -106,6 +106,9 @@ def main(quick=False):
         print("  三角纹（通过壁厚检查 / 总数）:", info)
         seats[d] = s
         vols[f"轴承座_v4_D{d:.2f}"] = export(s, f"轴承座_v4_D{d:.2f}")
+    # 12-19 第 2 轮：FDM 默认 = 压筋版（孔 Ø16.6 + 6 条筋，过盈 0.2，不用挑档、不靠胶填缝）
+    s, info = PV.seat_v4(16.6, 0, ribs=True)
+    vols["轴承座_v4_压筋"] = export(s, "轴承座_v4_压筋")
     cap_r, cap_l = PV.end_cap(+1, SEG_X1), PV.end_cap(-1, SEG_X0)
     vols["型材端盖_v4"] = export(cap_r, "型材端盖_v4")
     hood = PV.clamp_hood(CLAMP_X[1])

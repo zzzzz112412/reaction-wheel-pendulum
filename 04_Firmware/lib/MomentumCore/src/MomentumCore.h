@@ -12,6 +12,11 @@
 //   U      wheel voltage, U > 0 pushes a positive theta back        [V]
 //   u      cart acceleration, + towards +X                          [m/s^2]
 // Gains come from 01_Docs/calc/cart_sim.py (B, C) and pendulum_sizing.py (A).
+//
+// 12-19 (second external review): the safety checks run in EVERY state, not only while balancing;
+// the -X (home) switch and the +X switch / stop permit are two separate inputs; homing, jogging and the
+// wheel test pulse are states of their own (Homing below is host-tested), and the arm turn counter runs on
+// the raw encoder angle, becomes "unknown" after a reading gap or a power-up, and needs a person to confirm.
 #pragma once
 
 #include <stdint.h>
@@ -19,7 +24,7 @@
 namespace mc {
 
 enum class Mode : uint8_t { A_WHEEL, B_CART, C_BOTH };
-enum class State : uint8_t { SAFE, HOMING, READY, SWINGUP, BALANCE, FAULT, DAMPING };
+enum class State : uint8_t { SAFE, HOMING, READY, SWINGUP, BALANCE, FAULT, DAMPING, JOGGING, PULSE };
 
 const char* modeName(Mode m);
 const char* stateName(State s);
@@ -30,13 +35,15 @@ struct Measurement {
   float omega = 0.0f;
   float x = 0.0f;
   float xDot = 0.0f;
+  float pivotRaw = 0.0f;    // raw pivot encoder angle [rad], not touched by ZERO / SIGNP (turn counter)
+  float dt = 0.002f;        // time since the previous step() [s] (loop-late guard)
   bool pivotOk = false;     // pivot encoder read OK this cycle
   bool wheelOk = false;     // wheel encoder / FOC healthy
   bool focReady = false;    // wheel FOC alignment done
   bool zeroValid = false;   // upright zero known
   bool cartPresent = true;  // false = no rail (fixed base); B/C refused
-  bool homed = false;       // cart position known
-  bool limitOk = true;      // both NC limit switches closed
+  bool minusOk = true;      // -X switch closed (IO15). Open = cart at -X end, or its wire is broken
+  bool plusOk = true;       // +X switch closed AND stop permit present (IO4): open = +X end, E-stop, 24 V off or wire
 };
 
 struct Command {
@@ -50,13 +57,14 @@ struct Gains {
   // Mode A:  U = kA . [theta, thetaDot, omega]
   float kA[3] = {52.13f, 5.347f, 0.1333f};   // Ø85 flywheel (calc/flywheel_small_study.py)
   // Mode B:  u = -kB . [theta, thetaDot, x, xDot]
-  // B/C are delay-robust (12-19 external review): stable with 0-24 ms of stepper latency in the linear
-  // model incl. the thetaDot filter; the old pure-LQR gains went unstable from 2 ms and chattered at the
-  // 15 m/s^2 limit. calc/cart_sim.py gains() / flywheel_small_study.py, Ø85 flywheel.
-  float kB[4] = {-51.2f, -5.3f, -64.1f, -23.8f};
+  // B/C are delay-robust: designed against 0-24 ms of stepper latency in the linear model with the
+  // firmware's thetaDot filter AND (mode C) the 10 ms wheel-speed filter. calc/flywheel_small_study.py.
+  // 12-19 second review: re-optimised with the wheel filter and over 0-24 ms (worst |eig| B 0.990, C 0.979;
+  // the previous set reached 1.001 at 24 ms in mode C once the wheel filter was modelled).
+  float kB[4] = {-44.64f, -4.686f, -37.18f, -17.29f};
   // Mode C:  [u, U] = -kC . [theta, thetaDot, x, xDot, omega]
-  float kC[2][5] = {{-38.88f, -4.751f, 41.88f, -26.32f, -0.1779f},
-                    {-71.29f, -6.772f, -156.0f, -40.3f, -0.1553f}};
+  float kC[2][5] = {{-34.93f, -5.547f, 29.48f, -24.30f, -0.1608f},
+                    {-84.35f, -8.762f, -160.9f, -56.01f, -0.2007f}};
   // Swing-up
   float swingAccel = 6.0f;     // m/s^2, cart pumping (B, C)
   float swingVolt = 6.5f;      // V, wheel pumping (A): gentle, ~5 pumps, ~3.5 s with the Ø85 wheel
@@ -77,14 +85,16 @@ struct Gains {
 struct Limits {
   float wheelVolt = 12.0f;        // |U| max (balance peaks only; pumping uses swingVolt)
   float cartAccel = 15.0f;        // |u| max
-  float cartSpeed = 1.0f;         // |xDot| max (also set in the stepper driver)
+  // 12-19 (second review): 1.0 -> 0.7 m/s. Swing-up at 6 m/s^2 peaks at ~0.55 m/s, so 0.7 costs nothing, and the
+  // energy a coasting cart (E-stop = driver off) brings into the end damper drops from 0.37 J to 0.18 J.
+  float cartSpeed = 0.7f;         // |xDot| max (also set in the stepper driver)
   float cartSoft = 0.140f;        // |x| soft limit
-  float cartStop = 0.145f;        // where a braking cart must have stopped by. 12-19: the limit switches
-                                  // (on the cart, pressed by rail-end cams) trip at 0.150 +- 0.003, the rubber
-                                  // bumpers touch at 0.157 and the hard stop is 0.160.
+  float cartStop = 0.145f;        // where a braking cart must have stopped by. The switches trip at 150 +- 2,
+                                  // the RB0806 dampers touch at 154.2, the hard stop is 160.
   float brakeAccel = 15.0f;       // m/s^2 the stepper brakes with after a trip (= cartAccel)
-  float cartLatency = 0.006f;     // s from a stop command to the belt slowing: step queue (4 ms forward planning)
-                                  // + one 2 ms control period. 12-19 external review: the brake prediction ignored it.
+  float cartLatency = 0.010f;     // s from a command to the belt following it: 4 ms forward planning + RMT queue +
+                                  // one 2 ms control period, plus margin for Wi-Fi jitter (loop-late trips at 8 ms).
+  float cartMargin = 0.002f;      // m, position error + switch tolerance kept in reserve
   float catchAngle = 0.436f;      // 25 deg: swing-up -> balance
   float tripAngle = 0.524f;       // 30 deg: balance fault
   float armAngle = 0.140f;        // 8 deg: manual ARM from hand-held upright
@@ -96,13 +106,16 @@ struct Limits {
   float mgl = 0.1195f;            // N m       (V3 arm + Ø85 flywheel)
   float jp = 1.431e-3f;           // kg m^2
   float controlPeriod = 0.002f;   // s, step() rate
-  // The arm cable has ~25 cm of slack: it takes about two full turns of the arm before it pulls tight.
-  // turns() counts whole-arm rotations since power-up (the encoder is absolute, so hand unwinding is
-  // tracked too). Past maxTurns: fault; starting needs |turns| <= maxTurns - 0.5. 12-19 external review #4.
+  float lateTrip = 0.008f;        // s: a control period longer than this while running = fault
+  float swingTimeout = 15.0f;     // s: swing-up that has not caught by then = fault (cable, friction, wrong gains)
+  // The arm cable has ~25 cm of slack: about two full turns of the arm before it pulls tight.
+  // Past maxTurns: fault; starting needs |turns| <= maxTurns - 0.5 and a KNOWN count.
   float maxTurns = 1.5f;
+  float turnsLostAfter = 0.1f;    // s without a pivot reading -> count unknown (half a turn needs > 31 rad/s)
+  float pulseOn = 0.2f, pulseWait = 0.15f;  // s: PULSE test
 };
 
-enum class Request : uint8_t { HOME_DONE, HOME_START, SWING, ARM, STOP, CLEAR, DAMP };
+enum class Request : uint8_t { HOME_DONE, HOME_START, SWING, ARM, STOP, CLEAR, DAMP, JOG, JOG_DONE, PULSE };
 
 class Controller {
  public:
@@ -117,8 +130,9 @@ class Controller {
   // pendulum hangs still, so a switch never happens mid-motion.
   bool setMode(Mode m, const Measurement& z, const char** why);
   bool request(Request r, const Measurement& z, const char** why);
+  void setPulseVolt(float v) { pulseVolt_ = v; }
 
-  // Call at a fixed rate (500 Hz). Returns the actuator command.
+  // Call at a fixed rate (500 Hz), in EVERY state (also while homing / jogging). Returns the actuator command.
   Command step(const Measurement& z);
 
   // Energy relative to upright: 0 at the top at rest, -2 mgl hanging still.
@@ -126,24 +140,85 @@ class Controller {
   bool hangingStill(const Measurement& z) const;
   void trip(const char* why);
 
-  // Arm rotations since power-up (+ = theta increasing). Power up with the cable hanging straight.
+  // Cart position is known (homed). Lost on any fault with the rail fitted, any limit / permit loss,
+  // RAIL or SIGNX changes. Only HOME sets it.
+  bool homed() const { return homed_; }
+  void unhome() { homed_ = false; }
+
+  // Arm rotations since the count was confirmed (sign follows the raw encoder). Unknown after power-up
+  // and after > turnsLostAfter without a pivot reading.
   float turns() const { return turns_; }
-  void resetTurns() { turns_ = 0.0f; }
+  bool turnsKnown() const { return turnsKnown_; }
+  // A person confirms the arm cable hangs straight: arm within 75 deg of the bottom and still. Returns false if not.
+  bool confirmUnwound(const Measurement& z, const char** why);
+
+  // PULSE result: theta change [rad] of the last completed pulse; true once per completed pulse.
+  bool takePulseResult(float* dTheta);
+
+  // True when the last trip was a loss of the +X / stop-permit input (E-stop, 24 V off): the hardware
+  // layer drops the step queue at once instead of braking (the driver is off anyway).
+  bool permitLost() const { return permitLost_; }
 
  private:
   Command swingup(const Measurement& z);
   Command balance(const Measurement& z);
   Command cartHold(const Measurement& z) const;
   Command damp(const Measurement& z);
+  Command pulse(const Measurement& z);
   bool needsCart() const { return mode_ != Mode::A_WHEEL; }
+  void track(const Measurement& z);
+  bool supervise(const Measurement& z);
+  const char* inputsBad(const Measurement& z) const;
 
   Mode mode_ = Mode::A_WHEEL;
   State state_ = State::SAFE;
+  State pulseReturn_ = State::SAFE;
   const char* fault_ = "none";
-  float dampT_ = 0.0f;
-  float turns_ = 0.0f;
-  float prevTh_ = 0.0f;
-  bool haveTh_ = false;
+  float dampT_ = 0.0f, swingT_ = 0.0f, pulseT_ = 0.0f;
+  float pulseVolt_ = 0.0f, pulseTh0_ = 0.0f, pulseResult_ = 0.0f;
+  bool pulseDone_ = false;
+  float turns_ = 0.0f, prevRaw_ = 0.0f, lostT_ = 0.0f;
+  bool haveRaw_ = false, turnsKnown_ = false;
+  bool homed_ = false, permitLost_ = false;
+  float lastAccel_ = 0.0f;
+};
+
+// ---------------------------------------------------------------- homing
+// Host-testable homing sequence. The hardware layer calls update() every control period while the
+// controller is in HOMING and carries out the returned operation on the stepper:
+//   DIR_TEST  move dirTestDist towards -X (dirTestSpeed, dirTestAccel): the hanging pendulum must swing
+//             towards +X (theta goes down). Wrong way = DIR or pivot sign reversed: stop before the seek.
+//   SEEK      run towards -X at seekSpeed until the -X switch opens
+//   SET_CREEP set the position to -hardLimit, creep towards +X at creepSpeed
+//   STOP      stop (decelerate)
+//   CENTRE    moveTo(0) at centreSpeed / centreAccel; the layer reports moveRejected if the driver refused
+//   DONE / FAIL  finished (fail(): reason)
+class Homing {
+ public:
+  enum class Op : uint8_t { NONE, DIR_TEST, SEEK, SET_CREEP, STOP, CENTRE, DONE, FAIL };
+  float hardLimit = 0.150f;      // m, nominal -X switch trip point
+  float dirTestDist = 0.004f, dirTestSpeed = 0.1f, dirTestAccel = 3.0f;
+  float dirTestTime = 0.2f;      // s observed
+  float dirTestMin = 0.0105f;    // rad (0.6 deg): the swing that proves the direction
+  float seekSpeed = 0.03f, seekAccel = 0.5f, seekTimeout = 15.0f;
+  float creepSpeed = 0.005f, backoffMax = 0.015f, stepTimeout = 8.0f;
+  float centreSpeed = 0.15f, centreAccel = 1.0f, arriveTol = 0.0001f;
+
+  // Start: returns false (why) if the sequence cannot start.
+  bool start(const Measurement& z, float hangRate, const char** why);
+  // running: the stepper still has steps queued / is moving. moveRejected: the last CENTRE moveTo failed.
+  Op update(const Measurement& z, bool running, bool moveRejected, float dt);
+  void abort() { step_ = Step::IDLE; }
+  bool busy() const { return step_ != Step::IDLE; }
+  const char* failReason() const { return why_; }
+
+ private:
+  enum class Step : uint8_t { IDLE, DIR_TEST, SEEK, BACKOFF, STOPPING, CENTRE };
+  Op fail(const char* why) { why_ = why; step_ = Step::IDLE; return Op::FAIL; }
+  Step step_ = Step::IDLE;
+  float t_ = 0.0f, th0_ = 0.0f, dMin_ = 0.0f, dMax_ = 0.0f;
+  bool issued_ = false;
+  const char* why_ = "";
 };
 
 // ---------------------------------------------------------------- gesture UI
@@ -184,6 +259,8 @@ Mode nextMode(Mode m, bool cartPresent);
 // hands-off pause -> CLEAR -> wheel INIT if needed -> HOME if needed ->
 // actively damp the swing (DAMPING) -> hang still -> SWING. INIT and HOME are
 // hardware jobs, so update() returns what the hardware layer has to do next.
+// The demo loop only restarts after a fall while ARMED: a manual start (GO, SWING, ARM) arms it,
+// STOP, a non-retryable fault or giving up disarms it (12-19 second review: STOP did not stop the loop).
 enum class AutoAction : uint8_t { NONE, DO_INIT, DO_HOME, STARTED, GAVE_UP };
 
 class AutoStart {
@@ -194,8 +271,11 @@ class AutoStart {
   int maxRetries = 5;       // consecutive falls before the loop gives up
   float goodRun = 10.0f;    // s of balance that resets the retry count
 
-  void go() { step_ = Step::HANDS_OFF; t_ = 0.0f; }
+  void go() { step_ = Step::HANDS_OFF; t_ = 0.0f; armed_ = true; }
   void cancel() { step_ = Step::IDLE; t_ = 0.0f; }
+  void arm() { armed_ = true; retries_ = 0; }
+  void disarm() { armed_ = false; cancel(); }
+  bool armed() const { return armed_; }
   bool busy() const { return step_ != Step::IDLE; }
   AutoAction update(Controller& c, const Measurement& z, float dt);
 
@@ -204,6 +284,7 @@ class AutoStart {
   Step step_ = Step::IDLE;
   float t_ = 0.0f, balanceT_ = 0.0f;
   int retries_ = 0;
+  bool armed_ = false;
 };
 
 // True only for faults a gesture or the demo loop may clear by itself ("fell over").

@@ -47,19 +47,38 @@ def main():
     import cart_sim as cs
     d, _, _ = design(85)
     cs.MGL, cs.JP, cs.IW, cs.ML, cs.M_PEND = d.mgl, d.J_p, d.I_w, d.sum_ml, d.m_rot
-    kB, kC = cs.gains("B")[0][0], cs.gains("C")[0]
+    # 12-19 第 2 轮：从上一版固件增益出发，按含 θ' 滤波 + 飞轮速度滤波、0–24 ms 延时的最坏模重新优化（Nelder-Mead，结果可复现）
+    import numpy as np
+    kB0 = np.array([[-51.2, -5.3, -64.1, -23.8]])
+    kC0 = np.array([[-38.88, -4.751, 41.88, -26.32, -0.1779], [-71.29, -6.772, -156.0, -40.3, -0.1553]])
+    (kB, rB), (kC, rC) = cs.gains("B", start=kB0), cs.gains("C", start=kC0)
+    kB = kB[0]
+    cs.FW_GAINS = {"B": np.array([kB]), "C": kC}
     k = gains[85][0]
     out += ["", "固件写法（MomentumCore.h，弧度制）：", "", "```",
             f"kA = {{{k[0]*57.29578:.2f}f, {k[1]*57.29578:.3f}f, {k[2]:.4f}f}}",
             "kB = {" + ", ".join(f"{v:.1f}f" for v in kB) + "}",
             "kC = {{" + ", ".join(f"{v:.4g}f" for v in kC[0]) + "}, {" + ", ".join(f"{v:.4g}f" for v in kC[1]) + "}}",
-            f"mgl = {d.mgl:.4f}f, jp = {d.J_p:.4e}f", "```", "", "| Ø85 模式 | 起摆接住 | 小车最远 | 抗推 100°/s |", "|---|---|---|---|"]
+            f"mgl = {d.mgl:.4f}f, jp = {d.J_p:.4e}f", "```", "",
+            f"0–24 ms 小车延时（含 θ' 滤波、模式 C 含 10 ms 飞轮速度滤波）最坏特征值模：B {rB:.4f}，C {rC:.4f}（< 1 稳定）。", "", "| Ø85 模式 | 起摆接住 | 小车最远 | 抗推 100°/s |", "|---|---|---|---|"]
     for mode in ("B", "C"):
         r = cs.simulate(mode)
         rp = cs.simulate(mode, start_deg=0.0, push_at=2.0, push_dps=100.0, t_max=5.0)
         out.append(f"| {mode} | {r.t_catch:.1f} s {'OK' if r.ok else r.why} | {r.x_peak*1000:.0f} mm | "
                    f"{'OK' if rp.ok else rp.why}，最远 {rp.x_peak*1000:.0f} mm |")
     out += ["", "12 V 堵转电流 12 / 8.25 ≈ 1.45 A，只在被推后的几十毫秒出现；平衡时 < 0.3 A，起摆时 6.5 V 最多 0.8 A。"]
+    # 12-19 第 2 轮评审：换 Ø100 保险飞轮时 B/C 增益和 mgl/jp 也要换（不只 kA）。从 Ø85 的结果出发再优化一次。
+    d100, _, _ = design(100)
+    cs.MGL, cs.JP, cs.IW, cs.ML, cs.M_PEND = d100.mgl, d100.J_p, d100.I_w, d100.sum_ml, d100.m_rot
+    (kB1, rB1), (kC1, rC1) = cs.gains("B", start=np.array([kB])), cs.gains("C", start=kC)
+    k1 = gains[100][0]
+    out += ["", "## 换 Ø100 飞轮时要改的全部参数（手机“调参”或 SET，改完 SAVEGAINS）", "", "```",
+            f"kA = {{{k1[0]*57.29578:.2f}f, {k1[1]*57.29578:.3f}f, {k1[2]:.4f}f}}",
+            "kB = {" + ", ".join(f"{v:.1f}f" for v in kB1[0]) + "}",
+            "kC = {{" + ", ".join(f"{v:.4g}f" for v in kC1[0]) + "}, {" + ", ".join(f"{v:.4g}f" for v in kC1[1]) + "}}",
+            f"mgl = {d100.mgl:.4f}f, jp = {d100.J_p:.4e}f", "```", "",
+            f"Ø100 的 0–24 ms 最坏特征值模：B {rB1:.4f}，C {rC1:.4f}。起摆电压 swingVolt 6.5 V 不用改（Ø100 起摆更快）。"]
+    cs.MGL, cs.JP, cs.IW, cs.ML, cs.M_PEND = d.mgl, d.J_p, d.I_w, d.sum_ml, d.m_rot
     txt = "\n".join(out) + "\n"
     Path(__file__).with_name("flywheel_small_results.md").write_text(txt, encoding="utf-8")
     print(txt)

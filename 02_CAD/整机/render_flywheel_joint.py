@@ -34,14 +34,14 @@ def rotor():
 
 
 def screws(z0):
-    """3 × M2×8 内六角（头 Ø3.8 × 2），头底面在 z0。"""
+    """3 × M2×6 内六角（头 Ø3.8 × 2），头底面在 z0。"""
     out = None
     for k in range(3):
         a = math.radians(120 * k)
         x, y = R_BOLT * math.cos(a), R_BOLT * math.sin(a)
         head = cyl(1.9, z0, z0 + 2.0, x, y).cut(
             cq.Workplane("XY", origin=(x, y, z0 + 1.0)).polygon(6, 1.5 / math.cos(math.pi / 6)).extrude(2))
-        s = head.union(cyl(1.0, z0 - 8, z0, x, y))
+        s = head.union(cyl(1.0, z0 - 6, z0, x, y))
         out = s if out is None else out.union(s)
     return out
 
@@ -81,7 +81,7 @@ def main():
     ro, st = rotor()
     HB = FW.HUB_BOSS
     fw = fw.translate((0, 0, HB))
-    sc = screws(HB + FW.P["F"] - 2)
+    sc = screws(HB + FW.P["F"] - FW.CB_DEPTH)
     BLACK, ALU, STEEL, COPPER = (0.08, 0.08, 0.09), (0.70, 0.71, 0.74), (0.25, 0.26, 0.28), (0.72, 0.45, 0.20)
     f_fw, f_ro, f_st, f_sc = stl(fw, "fw"), stl(ro, "ro"), stl(st, "st"), stl(sc, "sc")
     W, H = 1100, 1000
@@ -98,11 +98,11 @@ def main():
     d = ImageDraw.Draw(im)
     font = ImageFont.truetype("/usr/share/fonts/opentype/unifont/unifont_jp.otf", 44)
     small = ImageFont.truetype("/usr/share/fonts/opentype/unifont/unifont_jp.otf", 30)
-    d.text((40, 30), "爆炸图：3 × M2×8 → 飞轮 → 转子", fill=(20, 20, 20), font=font)
+    d.text((40, 30), "爆炸图：3 × M2×6 → 飞轮 → 转子", fill=(20, 20, 20), font=font)
     d.text((W + 40, 30), "剖面：轮毂凸台整面贴住转子", fill=(20, 20, 20), font=font)
     notes = ["① 照灯哥官方：Ø25 × 2 轮毂凸台整面贴住转子顶面，轮毂总厚 6 mm",
-             "② 3 个圆孔 Ø2.4（不是长孔）在 Ø12.4 上，3 颗 M2×8 自己对中",
-             "③ 中间 Ø8.4 让开转子凸台，压紧厚度 4 mm，螺丝进转子约 4 mm"]
+             "② 3 个圆孔 Ø2.4（不是长孔）在 Ø12.4 上，3 颗 M2×6 自己对中",
+             "③ 沉孔 3.25 深、压紧 2.75 mm，M2×6 进转子 3.25 mm（= 官方件）"]
     for i, t in enumerate(notes):
         d.text((W + 40, H + 120 - 150 + i * 42), t, fill=(30, 30, 30), font=small)
     im.save(OUT)

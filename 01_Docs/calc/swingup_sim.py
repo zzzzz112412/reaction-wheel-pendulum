@@ -22,7 +22,11 @@ import pendulum_sizing as ps
 DEG = ps.DEG
 
 
-def run(d: ps.Design, Umax: float, catch_deg=20.0, t_max=30.0, dt=2e-4, energy_margin=1.02, trace=None, pump_volt=None):
+CATCH_DEG = 25.0      # = 固件 Limits::catchAngle 0.436 rad（12-19 第 2 轮：原来 20°）
+RATE_ALPHA = 0.3      # = 固件 hw::kRateAlpha（原来 0.22）
+
+
+def run(d: ps.Design, Umax: float, catch_deg=CATCH_DEG, t_max=30.0, dt=2e-4, energy_margin=1.02, trace=None, pump_volt=None):
     """pump_volt：起摆时用的电压（默认 = Umax）。小一点 = 每次踹得轻、多荡几次，飞轮转速也更低。"""
     Upump = Umax if pump_volt is None else pump_volt
     d = replace(d, U_limit=Umax)
@@ -59,7 +63,7 @@ def run(d: ps.Design, Umax: float, catch_deg=20.0, t_max=30.0, dt=2e-4, energy_m
             if phase == "balance":
                 meas = round((a / DEG) / ps.AS5600_STEP_DEG) * ps.AS5600_STEP_DEG
                 if prev is not None:
-                    rate += 0.22 * ((meas - prev) / Ts - rate)
+                    rate += RATE_ALPHA * ((meas - prev) / Ts - rate)
                 else:
                     rate = thd / DEG
                 prev = meas

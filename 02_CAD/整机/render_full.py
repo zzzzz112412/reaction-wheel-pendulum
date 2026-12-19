@@ -123,10 +123,12 @@ def scene(name, cam, focal, x=30.0, deg=0.0, mode="A", w=1920, h=1200, view_angl
     rt.Translate(x, 0, 0)
     rt.RotateZ(deg)
     for n, d in PARTS.items():
+        if d["group"] == "tool":     # 扳手通道只用来查干涉，不画
+            continue
         xf = rt if d["group"] == "rot" else (tr if d["group"] == "cart" else None)
         ren.AddActor(actor_from(reader(n), d["mat"], xf))
     ren.AddActor(belt_actor(x))
-    leds(ren, x, mode, -deg)  # deg > 0 tips the arm towards -X
+    # 12-19 第 2 轮：第一版不装灯条（IO4 给了 +X 限位），渲染里也不画
     cam_ = ren.GetActiveCamera()
     cam_.SetPosition(*cam)
     cam_.SetFocalPoint(*focal)

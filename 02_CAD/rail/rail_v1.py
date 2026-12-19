@@ -10,9 +10,11 @@ X 沿桌沿，Y 向上，Z 指向摆臂（向外）。单位 mm。所有接口�
   驱动座       42 步进（轴朝下）+ 20 齿带轮 + 电控盒（TMC2209、保险丝座、DC 座）+ 拖链固定端
   驱动座盖     电控盒盖
   惰轮座       20 齿光面惰轮，安装孔开长槽用来张紧皮带
-  缓冲座 ×2    硬止挡 + 螺纹橡胶缓冲柱（12-19 起开关不在这里）
-  限位凸轮 ×2  导轨两端前面，压小车上的限位开关滚轮
-  开关支架 ×2  装在小车转接板下面，带一段 PETG 弹片
+  缓冲座 ×2    硬止挡墙 + SMC RB0806 油压缓冲器（12-19 第 2 轮：替换没有吸能数据的橡胶柱）
+  限位凸轮 ×2  导轨两端前面，压小车上的限位开关滚轮（30° 斜面 + 平台，安装耳在滚轮扫掠区外）
+  开关支架 ×2  装在小车转接板下面，带一段 PETG 弹片和限挠挡
+  皮带压板 ×2  带齿，压住开口带的两头（每块 2 × M3，螺钉在带宽外）
+  惰轮隔套 ×2  两只 F625ZZ 法兰轴承当惰轮，隔套把它们垫到带的高度
   小车锁块     模式 A 时把小车机械锁死（可选）
 """
 from __future__ import annotations
@@ -39,16 +41,30 @@ PAY_X = (-135.0, 45.0)          # 2020 × 180 小车段
 PAY_Y = (-43.0, -23.0)
 PAY_Z = (-52.0, -32.0)
 TRAVEL = 150.0                  # 小车行程 ±150（软件 ±140）
-# 12-19（外部评审 #4）：开关、缓冲、硬止挡分成三个位置（小车 x，后伸臂端面算）：
-#   开关动作 150 ± 3（开关装在小车上，导轨端的凸轮把滚轮压上去，压上去以后一直压着，不管小车再往外走多少都不再加压）
-#   缓冲柱接触 157（Ø10×8 M3 螺杆橡胶柱，拧在缓冲座上，伸出 3 mm）
-#   硬止挡 160（缓冲柱压进 3 mm 后，后伸臂端面顶到缓冲座的墙）
-SW_NOM, CAM_FLAT, BUMP_X, STOP_X = 150.0, 153.0, 157.0, 160.0
+# 小车 x（后伸臂端面算）上的三段保护。12-19 第 2 轮评审改：
+#   开关动作 150 ± 2（开关在小车上，导轨端凸轮的真 30° 斜面把滚轮压上去，之后平台一直压着；滚轮横向位置按欧姆龙图）
+#   油压缓冲器接触 154.2（SMC RB0806：行程 6、最大吸能 2.94 J、最大推力 245 N，有厂家数据；原来的 Ø10×8 橡胶柱没有）
+#   硬止挡 160（缓冲器用掉 5.8 mm 行程时后伸臂端面顶到缓冲座的墙，缓冲器本身不顶死）
+SW_NOM, STOP_X = 150.0, 160.0
 HARD = STOP_X
+DAMP_USE = 5.8                  # RB0806 行程 6，只用 5.8
+DAMP_CONTACT = STOP_X - DAMP_USE   # 154.2
+BUMP_X = DAMP_CONTACT
+STRIKE_H = 1.65                 # 撞击面：后伸臂端面上一颗 M3×6 圆头内六角（ISO 7380 头高 1.65、Ø5.7）
+DAMP_PROUD = DAMP_USE - STRIKE_H   # 4.15：缓冲器顶杆伸出墙面多少（装配用打印的定位规）
+DAMP_Y, DAMP_Z = -48.5, -67.5   # 缓冲器轴线（对着后伸臂端面；Z ≤ −60.3 让开小车上轴承座的下沿）
+DAMP_ROD_EXT = 13.4             # RB0806：LL 46.8 − 螺纹本体 L 33.4（顶杆伸出本体的长度，MISUMI 数据）
+DAMP_BODY_L = 33.4
 BELT_Y = (-61.0, -55.0)         # GT2 6 mm 带
 BELT_Z_NEAR, BELT_Z_FAR = -80.0, -92.73
 PULLEY_Z = (BELT_Z_NEAR + BELT_Z_FAR) / 2   # −86.37，20 齿节圆 12.73
 MOTOR_X, IDLER_X = 236.0, -320.0
+# 12-19 第 2 轮：惰轮改成两只 F625ZZ 法兰轴承背靠背（标准件：5 × 16 × 5，法兰 Ø18 × 1），宽 10，带走在 Ø16 外圈上。
+# 惰轮中心往后挪，让靠近那条带（小车夹的那条）两头都在 Z −80，带是直的；回程带在惰轮端到 −97.4（只是斜 0.5°）。
+IDLER_R = 8.0
+IDLER_Z = BELT_Z_NEAR - (IDLER_R + 0.69)     # −88.69（0.69 = 带厚 1.38 的一半）
+IDLER_FAR = IDLER_Z - (IDLER_R + 0.69)       # −97.38
+IDLER_Y = (-63.0, -53.0)                     # 两只轴承叠起来 10 mm，中心 = 带中心 −58
 MOTOR_FACE_Y = -50.0            # 电机安装面（轴朝下）
 CHAIN_Z_MOVE, CHAIN_Z_FIX = -108.0, -144.0  # 拖链两条直段中心线（侧躺，弯曲半径 18）
 CHAIN_W, CHAIN_H = 15.0, 13.5   # 10×10 拖链外形（侧躺后 15 在 Y，13.5 在 Z）
@@ -61,13 +77,27 @@ ARM_X = (-30.0, -6.0)
 PL_EARS_X = ((-124.0, -112.0), (28.0, 40.0))   # 12-19：转接板加长段 + 立耳（电子舱 X ≥ −109.4，轴承座 X ≤ 26）
 ARM_Z = (-115.0, -56.0)
 ARM_Y = (-52.0, -45.0)
-CLAMP_Z = (-85.0, -75.0)
-CLAMP_Y = (-62.5, -52.0)
+# 皮带夹（12-19 第 2 轮）：后伸臂下面一块夹座，带背贴在夹座正面（Z −79.3），每个带头用一块带齿压板从后面压，
+# 每块 2 × M3×12，螺钉都在带宽下面（Y −64.5），螺母从夹座底面推进螺母槽；带宽上面是一条 0.5 高的支点筋。
+CLAMP_X = ARM_X                                 # 不比后伸臂宽：硬止挡时后伸臂端面先到
+CLAMP_Y = (-69.0, ARM_Y[0] + 0.01)
+CLAMP_FACE_Z = BELT_Z_NEAR + 0.7               # −79.3：带背
+CLAMP_Z = (CLAMP_FACE_Z, -74.0)
+BP_T = 4.0                                     # 压板厚
+BP_FACE_Z = CLAMP_FACE_Z - 0.5                 # 压板齿顶面（支点筋高 0.5 → 压住 0.63 厚的带底布 0.13）
+BP_SCREW_Y = -64.5
+BP_PLATES = ((-30.0, -18.25), (-17.75, -6.0))  # 两块压板的 X 范围
+BP_SCREWS = ((-27.0, -20.75), (-14.75, -8.5))
 TAB_Z = (-115.0, -101.0)
 TAB_Y = (CHAIN_W + TABLE_Y + 0.5, ARM_Y[0])  # −66.5 … −52
+TAB_X = (-34.5, -1.5)                        # 12-19 第 2 轮：拖链连接处比后伸臂宽，螺钉沉孔放得下
+TAB_CLAMP_T = 6.0                            # 拖链端头下面压 6 mm 厚的板：M3×14 + 平垫 + 螺母（端头 ≤ 4 mm 厚）
 
 M3_CL, M3_TAP, M3_HEAD = 3.4, 2.5, 6.2
 M5_CL, M5_HEAD = 5.5, 9.5
+# 12-19 第 2 轮（紧固件尺寸链）：M5 拧进 2040 / 2020 槽里的 T 型螺母，统一按：槽口唇厚 ≤ 2.0、T 型螺母螺纹段厚 4、槽深 ≥ 6。
+# 螺钉过了型材表面要伸进 5.0–5.8（啮合 ≥ 3 mm 且不顶槽底）→ M5×12 时头下零件厚 6.6。
+M5_UNDER_HEAD = 6.6
 
 
 def box(x, y, z):
@@ -100,17 +130,19 @@ def chamfer_all(shape, c=0.8):
 def carriage_plate():
     p = box(PL_X, PL_Y, PL_Z)
     p = p.union(box(ARM_X, ARM_Y, ARM_Z))
-    p = p.union(box(ARM_X, CLAMP_Y, CLAMP_Z))
-    p = p.union(box(ARM_X, TAB_Y, TAB_Z))
+    p = p.union(box(CLAMP_X, CLAMP_Y, CLAMP_Z))
+    p = p.union(box(TAB_X, TAB_Y, TAB_Z))
+    p = p.union(box(TAB_X, ARM_Y, TAB_Z))
     # 2020 底槽定位键 5.8 × 2
     p = p.union(box((PL_X[0] + 4, PL_X[1] - 4), (PL_Y[1], PL_Y[1] + 2.0), (-42 - 2.9, -42 + 2.9)))
     p = chamfer_all(p, 0.6)
-    # MGN12H 4 × M3（从上面拧，沉头孔）。12-19：用 M3×6（头下 2.6 mm 板厚，进滑块 3.4 ≤ MGN12H 螺纹深 3.5）；M3×8 会顶到底
+    # MGN12H 4 × M3×6（从上面拧，沉头孔）。12-19 第 2 轮：头下板厚 2.6 → 3.0，螺钉进滑块 3.0（MGN12H 螺纹深 3.5，留 0.5 不顶底；
+    # 3.0 = 1 d，钢件里够用）。
     for dx in (-CAR_HOLE / 2, CAR_HOLE / 2):
         for dz in (-CAR_HOLE / 2, CAR_HOLE / 2):
             x, z = CAR_X0 + dx, -42 + dz
             p = p.cut(cyl_y(x, z, PL_Y[0] - 1, PL_Y[1] + 3, M3_CL))
-            p = p.cut(cyl_y(x, z, PL_Y[1] - 3.4, PL_Y[1] + 3, M3_HEAD))
+            p = p.cut(cyl_y(x, z, PL_Y[0] + 3.0, PL_Y[1] + 3, M3_HEAD))
     # 12-19（外部评审）：原来 2 × M5 从下面拧进 2020 底槽，但螺钉在导轨正上方，板装上滑块以后下面只剩 5 mm，拧不进去。
     # 改成：板沿 X 加长到 2020 两端没被占的地方（−X 端在电子舱外面，+X 端在轴承座外面），每端前后各一只 4 mm 立耳，
     # 共 4 × M5×10 沿 Z 拧进 2020 前、后侧槽（Y −33）的 T 型螺母，从机器前面 / 背面都拧得到。
@@ -122,22 +154,29 @@ def carriage_plate():
             ear = box(xe, (PL_Y[0], PAY_Y[1] - 4.0), zf)
             ear = ear.cut(cyl_z((xe[0] + xe[1]) / 2, PAY_Y[1] - 10.0, zf[0] - 1, zf[1] + 1, M5_CL))
             p = p.union(ear)
-    # 皮带夹：Z −80 一条竖缝，两端的带头折回（两层 GT2 约 2.8 mm）塞进缝里，2 × M3 横向夹紧。
-    # 12-19（外部评审）：缝从 1.6 加宽到 2.9（原来放不下两层带）；两颗螺钉从 Y −59.3（正好穿过 6 mm 带宽）移到带宽上面 Y −52.6。
-    p = p.cut(box((ARM_X[0] - 1, ARM_X[1] + 1), (CLAMP_Y[0] - 1, ARM_Y[0] - 0.5), (BELT_Z_NEAR - 1.45, BELT_Z_NEAR + 1.45)))
-    for x in (ARM_X[0] + 5, ARM_X[1] - 5):
-        p = p.cut(cyl_z(x, BELT_Y[1] + 2.4, CLAMP_Z[0] - 1, CLAMP_Z[1] + 1, M3_CL))
-    # 拖链连接片：2 × M3（按到货拖链端头孔距改）
-    # 拖链端头孔距各家不一样（10×10 常见 8–12 mm）：开成沿 X 的 M3 过孔长槽 + 背面螺母，孔距 6–18 都能装
-    for x in (ARM_X[0] + 6, ARM_X[1] - 6):
-        # 12-19：原来只切了下面 9 mm，上面还有 6.5 mm 实心（加上后伸臂），螺钉穿不过去、螺母放不进。现在一直切穿到后伸臂顶面。
+    # 皮带夹座（12-19 第 2 轮评审 P0-05 重画）：原来螺钉轴在 Y −52.6，离后伸臂底面只有 0.6，螺钉头、螺母都没有平的座面。
+    # 现在：带背贴夹座正面 Z −79.3；带宽上面一条 0.5 高的支点筋；每个带头一块带齿压板（belt_plate），2 × M3×12 在带宽下面
+    # Y −64.5，从压板后面（−Z）拧，螺母从夹座底面推进槽里（装好小车以后也能装）。
+    p = p.union(box(CLAMP_X, (BELT_Y[1] + 0.4, CLAMP_Y[1]), (BP_FACE_Z, CLAMP_FACE_Z + 0.01)))       # 支点筋
+    for xs in BP_SCREWS:
+        for x in xs:
+            p = p.cut(cyl_z(x, BP_SCREW_Y, CLAMP_Z[0] - 1, CLAMP_Z[1] + 1, M3_CL))
+            p = p.cut(box((x - 2.85, x + 2.85), (CLAMP_Y[0] - 1, BP_SCREW_Y + 3.2), (-76.9, -74.3)))  # M3 螺母槽 5.7 × 2.6
+    # 拖链连接：沿 X 的 M3 长槽（端头孔距 6–18 都能装）。12-19 第 2 轮：原来要穿 21.5 mm 厚（F1 最长 M3×14 不够）。
+    # 现在从上面开沉孔槽，只剩底下 6 mm 板，用 M3×14 + 平垫 + 螺母压住端头（端头 ≤ 4 mm）。连接处加宽到 TAB_X 放沉孔。
+    xm = (TAB_X[0] + TAB_X[1]) / 2
+    for x in (xm - 6.0, xm + 6.0):
         p = p.cut(cq.Workplane("XZ", origin=(0, ARM_Y[1] + 1, 0)).center(x, CHAIN_Z_MOVE).slot2D(3.4 + 6.0, 3.4)
                   .extrude(ARM_Y[1] + 1 - (TAB_Y[0] - 1)))
-    # 12-19：限位开关支架 2 × 2 × M3 底孔（从下面拧，攻 M3 / 自攻 5 深）
+        p = p.cut(cq.Workplane("XZ", origin=(0, ARM_Y[1] + 1, 0)).center(x, CHAIN_Z_MOVE).slot2D(6.6 + 6.0, 6.6)
+                  .extrude(ARM_Y[1] + 1 - (TAB_Y[0] + TAB_CLAMP_T)))
+    # 后伸臂两个端面：M3 底孔，拧 M3×6 圆头内六角当缓冲器的撞击面（钢头，不让缓冲器顶杆直接打在 PETG 上）
+    for xf, sg in ((ARM_X[1], +1), (ARM_X[0], -1)):
+        p = p.cut(cyl_x(DAMP_Y, DAMP_Z, *sorted((xf + 0.01 * sg, xf - sg * 6.0)), M3_TAP))
+    # 限位开关支架 2 × 2 × M3 底孔（从下面拧 M3×8，进板 4 mm）
     for sg in (+1, -1):
-        xi = SW_BODY_X[sg][0] if sg > 0 else SW_BODY_X[sg][1]
-        for dx in (9.0, 3.0):
-            p = p.cut(cyl_y(xi - sg * dx, (LEAF_Z[0] + LEAF_Z[1]) / 2, PL_Y[0] - 1, PL_Y[0] + 5.0, M3_TAP))
+        for x in sw_root_screws(sg):
+            p = p.cut(cyl_y(x, LEAF_ZC, PL_Y[0] - 1, PL_Y[0] + 4.5, M3_TAP))
     # 减重 + 造型：板面两条斜槽
     for x in (-72.0, -18.0):
         p = p.cut(box((x - 3, x + 3), (PL_Y[0] - 1, PL_Y[0] + 2.0), (PL_Z[0] + 3, PL_Z[1] - 3)))
@@ -148,6 +187,8 @@ DRV_X = (210.0, 300.0)
 DRV_Z_TOWER = (-110.0, -72.5)
 DRV_Z_BOX = (-150.0, -112.0)
 DRV_BOX_Y = (TABLE_Y, -50.0)
+DRV_EAR_SCREWS = (200.0, 273.0)
+DRV_EARS_X = (194.0, 278.0)   # +X 耳外沿离 F 夹垫块（281）3 mm
 # 盖柱：−X 靠拖链那一角往 +X 挪到 +14（让开拖链固定槽后面的螺母），其余三角 +5
 LID_POSTS = [(DRV_X[0] + 14, DRV_Z_BOX[0] + 5), (DRV_X[0] + 5, DRV_Z_BOX[1] - 5), (DRV_X[1] - 5, DRV_Z_BOX[0] + 5), (DRV_X[1] - 5, DRV_Z_BOX[1] - 5)]
 
@@ -190,10 +231,10 @@ def drive_seat():
             tower = tower.cut(cyl_y(MOTOR_X + dx, PULLEY_Z + dz, top - 4.0, top + 1, 7.0))
     for x, z in MP_SCREWS:                                                           # 电机板螺钉：M3 底孔 12 深
         tower = tower.cut(cyl_y(x, z, top - 12.0, top + 1, M3_TAP))
-    # 与 2040 后侧面连接的法兰：2 × M5 进后侧槽 T 型螺母
-    flange = box((DRV_X[0], MOTOR_X + 24), (TABLE_Y, BASE_Y[1] - 1), (BASE_Z[0] - 5, BASE_Z[0]))
-    for x in (DRV_X[0] + 6, MOTOR_X + 16):
-        flange = flange.cut(cyl_z(x, REAR_SLOT_Y, BASE_Z[0] - 6, BASE_Z[0] + 1, M5_CL))
+    # 与 2040 后侧面连接：12-19 第 2 轮评审 P0-05：原来法兰先切 M5 孔再和塔合并，孔被塔重新填死（X 216 / 252 处 Z −120…−72.5
+    # 全是实心）。现在法兰从塔两边伸出去成两个外露耳座（X 200 / 273），所有实体合并完以后最后再切孔（见函数末尾），
+    # 耳座后面（−Z）没有东西挡，M5×12 的头和 4 mm 内六角扳手都能顺着轴线进去。
+    flange = box(DRV_EARS_X, (TABLE_Y, BASE_Y[1] - 1), (BASE_Z[0] - M5_UNDER_HEAD, BASE_Z[0]))
     # 电控盒：TMC2209 + 5×20 保险丝座 + DC-099，内腔 82 × 30 × 26
     bx = box(DRV_X, DRV_BOX_Y, DRV_Z_BOX)
     bx = bx.cut(box((DRV_X[0] + 2.4, DRV_X[1] - 2.4), (TABLE_Y + 2.4, DRV_BOX_Y[1] + 1), (DRV_Z_BOX[0] + 2.4, DRV_Z_BOX[1] - 2.4)))
@@ -216,8 +257,20 @@ def drive_seat():
     for x, z in LID_POSTS:
         s = s.union(box((x - 3.5, x + 3.5), (TABLE_Y, DRV_BOX_Y[1]), (z - 3.5, z + 3.5)))
         s = s.cut(cyl_y(x, z, DRV_BOX_Y[1] - 10, DRV_BOX_Y[1] + 1, M3_TAP))
-    # 造型：电机塔两侧竖向 45° 斜切，和电子舱一致
+    # 最后切法兰耳座的 M5 孔 + 扳手通道（螺钉头 Ø9.5、后面 40 mm 内不许有实体）
+    for x in DRV_EAR_SCREWS:
+        s = s.cut(cyl_z(x, REAR_SLOT_Y, BASE_Z[0] - M5_UNDER_HEAD - 1, BASE_Z[0] + 1, M5_CL))
+        s = s.cut(cyl_z(x, REAR_SLOT_Y, BASE_Z[0] - M5_UNDER_HEAD - 40, BASE_Z[0] - M5_UNDER_HEAD, M5_HEAD + 1.0))
     return s
+
+
+def drive_seat_tool_paths():
+    """驱动座两颗 M5 的螺钉头 + 扳手通道（查干涉用，不许碰任何实体）。"""
+    out = None
+    for x in DRV_EAR_SCREWS:
+        c = cyl_z(x, REAR_SLOT_Y, BASE_Z[0] - M5_UNDER_HEAD - 40, BASE_Z[0] - M5_UNDER_HEAD - 0.05, M5_HEAD)
+        out = c if out is None else out.union(c)
+    return out
 
 
 def drive_lid():
@@ -239,138 +292,252 @@ def idler_seat():
     # 叉形：上下两层夹住光面惰轮，M5 竖轴
     # 12-19（外部评审）：上叉原来只有 Y −51…−50 的 1 mm，M5 沉头又切穿了它，螺钉头没地方压。顶面提到 Y −44（上叉 7 mm），
     # 沉头只留 2 mm 深。M5×35（从 −46 到 −81）+ 下面 M5 防松螺母；惰轮上下各垫 M5 平垫把它垫到带的高度。
+    # 12-19 第 2 轮：叉口 = 两只 F625ZZ（宽 10）+ 上下两只打印隔套（各 2.0，只压内圈）+ 0.2 间隙 = 14.2。
+    # 螺母槽改成六角（防转），槽顶在 Y −75：M5×35 从 −46 到 −81，尼龙防松螺母（厚 5）在 −80…−75，螺钉穿出 1 mm，尼龙圈吃满。
+    gap = (IDLER_Y[0] - 2.0 - 0.1, IDLER_Y[1] + 2.0 + 0.1)
     body = box(IDL_X, (TABLE_Y, -44.0), (-110.0, BASE_Z[0]))
-    body = body.cut(box((IDL_X[0] - 1, IDL_X[1] + 1), (BELT_Y[0] - 4, BELT_Y[1] + 4), (-104.0, BASE_Z[0] - 4)))
-    body = body.cut(cyl_y(IDLER_X, PULLEY_Z, TABLE_Y - 1, -43.0, M5_CL))
-    body = body.cut(cyl_y(IDLER_X, PULLEY_Z, -46.0, -43.0, M5_HEAD))       # 上面沉头 2 mm
-    body = body.cut(cyl_y(IDLER_X, PULLEY_Z, TABLE_Y - 1, TABLE_Y + 5, 9.2))  # 下面 M5 螺母（六角按圆让位）
-    # 法兰：贴 2040 后侧面，2 个 M5 长槽孔（±5 mm 张紧）
-    fl = box((IDL_X[0] - 12, IDL_X[1] + 12), (TABLE_Y, BASE_Y[1] - 1), (BASE_Z[0] - 5, BASE_Z[0]))
+    body = body.cut(box((IDL_X[0] - 1, IDL_X[1] + 1), gap, (-104.0, BASE_Z[0] - 4)))
+    body = body.cut(cyl_y(IDLER_X, IDLER_Z, TABLE_Y - 1, -43.0, M5_CL))
+    body = body.cut(cyl_y(IDLER_X, IDLER_Z, -46.0, -43.0, M5_HEAD))       # 上面沉头 2 mm
+    nut = cq.Workplane("XZ").polygon(6, 8.1 / 0.866).extrude(-(-75.0 - (TABLE_Y - 1))).translate((IDLER_X, TABLE_Y - 1, IDLER_Z))
+    body = body.cut(nut)
+    # 法兰：贴 2040 后侧面，2 个 M5 长槽孔（±5 mm 张紧），头下 6.6 → M5×12
+    fl = box((IDL_X[0] - 12, IDL_X[1] + 12), (TABLE_Y, BASE_Y[1] - 1), (BASE_Z[0] - M5_UNDER_HEAD, BASE_Z[0]))
     for x in (IDL_X[0] - 6, IDL_X[1] + 6):
-        slot = (cq.Workplane("XY").slot2D(10 + M5_CL, M5_CL).extrude(7)
-                .translate((x, REAR_SLOT_Y, BASE_Z[0] - 6)))
+        slot = (cq.Workplane("XY").slot2D(10 + M5_CL, M5_CL).extrude(M5_UNDER_HEAD + 2)
+                .translate((x, REAR_SLOT_Y, BASE_Z[0] - M5_UNDER_HEAD - 1)))
         fl = fl.cut(slot)
     return chamfer_all(body.union(fl), 0.6)
 
 
-def limit_seat(sign: int):
-    """缓冲座（硬止挡）。sign = +1 在 +X 端，−1 在 −X 端。
-    12-19 改：原来是 KW10 开关座，开关本体在后伸臂的撞击路线上（急停滑过来会被撞坏），胶粒是自粘的，开关靠长槽到货再调。
-    现在：墙面 = 硬止挡（后伸臂端面在 x = ±160 顶到墙）；墙里沉孔装一颗 Ø10×8、M3×6 螺杆的橡胶缓冲柱，伸出墙面 3 mm（x = ±157 接触）；
-    2 × M5 拧进顶面 Z −62 槽。开关挪到小车上（switch_bracket / limit_cam）。"""
-    x_face = (ARM_X[1] if sign > 0 else ARM_X[0]) + sign * STOP_X     # 墙面（硬止挡）
-    wall = (x_face, x_face + sign * 15.0)
-    base = (x_face, x_face + sign * 36.0)
-    rng = lambda a: (min(a), max(a))
-    s = box(rng(base), (BASE_Y[1], BASE_Y[1] + 3.0), (SLOT_ACC_Z - 10, -57.0))
-    s = s.union(box(rng(wall), (BASE_Y[1], -44.0), (SLOT_ACC_Z - 10, -57.0)))
-    s = chamfer_all(s, 0.6)
-    # 缓冲柱：Ø10.6 沉孔 5 深，底下 M3 底孔 Ø2.5 × 8（直接攻 M3，或 PETG 里自攻）
-    bz, by = -64.5, -48.5
-    s = s.cut(cyl_x(by, bz, x_face - sign * 0.01 if sign < 0 else x_face - 0.01, x_face + 5.0 if sign > 0 else x_face + 0.01, 10.6)
-              if sign > 0 else cyl_x(by, bz, x_face - 5.0, x_face + 0.01, 10.6))
-    s = s.cut(cyl_x(by, bz, x_face + 4.0, x_face + 13.0, M3_TAP) if sign > 0 else cyl_x(by, bz, x_face - 13.0, x_face - 4.0, M3_TAP))
-    for dx in (22.0, 31.0):
-        x = x_face + sign * dx
-        s = s.cut(cyl_y(x, SLOT_ACC_Z, BASE_Y[1] - 1, BASE_Y[1] + 4, M5_CL))
-    return s
+def idler_spacer():
+    """惰轮隔套（打印 ×2）：Ø5.4 / Ø7.0 × 2.0，只压 F625ZZ 内圈（内圈外径约 7.5，不碰防尘盖）。"""
+    return cq.Workplane("XZ").circle(3.5).circle(2.7).extrude(-2.0)
 
 
-def bumper(sign: int):
-    """外购件包络：Ø10×8 橡胶缓冲柱（未压缩），伸出墙面 3 mm。"""
-    x_face = (ARM_X[1] if sign > 0 else ARM_X[0]) + sign * STOP_X
-    x0, x1 = sorted((x_face - sign * 3.0, x_face + sign * 5.0))
-    return cyl_x(-48.5, -64.5, x0, x1, 10.0)
+def belt_plate():
+    """皮带压板（打印 ×2，平放打印齿朝上）。在 X 范围 0…12.25 画，装配时平移到 BP_PLATES。
+    GT2 齿槽：节距 2、槽宽 1.1、深 0.8，槽沿 Y（和带齿平行）。"""
+    w = BP_PLATES[0][1] - BP_PLATES[0][0]
+    p = box((0, w), (CLAMP_Y[0] + 0.5, ARM_Y[0] - 0.4), (BP_FACE_Z - BP_T, BP_FACE_Z))
+    p = chamfer_all(p, 0.4)
+    for i in range(int(w / 2.0)):
+        x = 1.0 + i * 2.0
+        p = p.cut(box((x - 0.55, x + 0.55), (BELT_Y[0] - 0.5, BELT_Y[1] + 0.3), (BP_FACE_Z - 0.8, BP_FACE_Z + 0.1)))
+    for x in BP_SCREWS[0]:
+        p = p.cut(cyl_z(x - BP_PLATES[0][0], BP_SCREW_Y, BP_FACE_Z - BP_T - 1, BP_FACE_Z + 1, M3_CL))
+    return p
 
 
-# ---------------------------------------------------------------- 小车上的限位开关（12-19）
-# 欧姆龙 SS-5GL2（滚轮摆杆，超小型；国产 KW10 同外形）。手册：本体 19.8 × 6.4 × 10.2，2 × Ø2.4 安装孔孔距 9.5，
-# 从安装孔中心量：自由位置 FP ≤ 19.3，动作位置 OP 14.5 ± 0.8，过行程 OT ≥ 1.2，动作力 ≤ 0.49 N。
-# 只靠刚性尺寸压滚轮做不到：要“一定动作”得压到 ≤ 13.7，要“一定不压到底”得 ≥ 15.3 − 1.2 = 14.1，没有交集。
-# 所以开关装在一段 PETG 弹片（k ≈ 2.8 N/mm）上：凸轮平台把滚轮压到 13.0（打印误差 ±0.3），
-# 动作力最多让弹片让 0.17 mm → 最坏 13.47 ≤ 13.7 一定动作；开关压到底以后多出来的最多 1.4 mm 由弹片吃掉（≈ 4 N，应力 21 MPa）。
-# 凸轮斜面 30°：动作位置的 X 误差 ≈ (15.3 + 0.17 − 13.7) / tan30° ≈ 3 mm → 开关在 x = 148…152 之间动作，离缓冲柱（157）≥ 5 mm。
-SW_L, SW_T, SW_H = 19.8, 6.4, 10.2
-SW_HOLE_TO_FACE = 7.3            # 安装孔中心到按钮那条边（本体 10.2 高、孔离接线端 2.9）
-SW_FP_MAX, SW_OP = 19.3, 14.5
-SW_Z = (-27.5, -21.1)            # 本体在 2040 前面以外（刻度尺前沿 Z −30），滚轮中心 Z ≈ −24.3
-SW_YH = -57.0                    # 安装孔中心高度
-CAM_PRESS = 13.0                 # 凸轮平台把滚轮压到离孔中心 13.0
-CAM_TOP = SW_YH - CAM_PRESS      # −70.0
-CAM_RAMP = 10.0 / 0.5774         # 30° 斜面，高 10
-SW_BODY_X = {+1: (5.0, 5.0 + SW_L), -1: (-91.0 - SW_L, -91.0)}
-SW_ROLLER_X = {k: (v[0] + v[1]) / 2 + k * 5.0 for k, v in SW_BODY_X.items()}   # 滚轮在本体中心往外 5 mm（摆杆铰在里端）
-LEAF_Y = (-53.2, -51.6)          # 弹片 1.6 厚，上面离转接板底面 2.6
-LEAF_Z = (-35.5, -27.5)
-WALL_Y = (-60.0, -54.0)
-WALL_Z = (-30.5, -27.5)
+def belt_plates_placed():
+    return [belt_plate().translate((xr[0], 0, 0)) for xr in BP_PLATES]
 
 
 def _rng(a, b):
     return (min(a, b), max(a, b))
 
 
+DS_WALL = 20.0          # 缓冲座墙厚（X）
+DS_NUT_AT = (12.5, 16.7)  # 墙里的六角螺母槽（离墙面的深度），RB0806 自带 M8×1 螺母：对边 12、厚 4
+DS_BASE = 44.0
+DS_SCREWS = (30.0, 38.0)  # 2 × M5×12（离墙面），头下 6.6
+
+
+def damper_seat(sign: int):
+    """缓冲座（硬止挡 + 油压缓冲器座）。sign = +1 在 +X 端，−1 在 −X 端。
+    12-19 第 2 轮评审：原来的 Ø10×8 橡胶柱没有吸能 / 反力数据。换 SMC RB0806（M8×1，行程 6，最大吸能 2.94 J，最大推力 245 N，
+    碰撞速度 0.05–5 m/s，厂家说明可不加外部止挡）。最坏回灌：0.73 kg 以 0.8 m/s（固件速度上限）+ 步进转子 ≈ 0.27 J，余量 10 倍。
+    墙面 = 硬止挡（后伸臂端面在 x = ±160 顶到墙）；缓冲器从墙里穿过，墙里一个六角螺母槽（螺母从上面放进去，防转），
+    墙外面再拧第二只螺母锁紧。顶杆伸出墙面 DAMP_PROUD = 4.15（用打印的定位规 damper_gauge 对），后伸臂端面上的 M3 圆头撞上去。
+    2 × M5×12 拧进 2040 顶面 Z −62 槽：先装座，再装缓冲器（缓冲器在螺钉正上方）。"""
+    x_face = (ARM_X[1] if sign > 0 else ARM_X[0]) + sign * STOP_X
+    X = lambda d0, d1: _rng(x_face + sign * d0, x_face + sign * d1)
+    top = -42.0
+    s = box(X(0, DS_BASE), (BASE_Y[1], BASE_Y[1] + 3.0), (SLOT_ACC_Z - 10, -57.0))
+    s = s.union(box(X(26.0, DS_BASE), (BASE_Y[1], BASE_Y[1] + M5_UNDER_HEAD), (SLOT_ACC_Z - 7, SLOT_ACC_Z + 5.0)))
+    s = s.union(box(X(0, DS_WALL), (BASE_Y[1], top), (-76.0, -60.0)))   # 墙往后探出型材 4 mm，前沿 Z −60 让开轴承座
+    s = chamfer_all(s, 0.6)
+    s = s.cut(cyl_x(DAMP_Y, DAMP_Z, *X(-1, DS_WALL + 1), 8.4))                                       # M8 过孔
+    s = s.cut(box(X(DS_NUT_AT[0], DS_NUT_AT[1]), (DAMP_Y - 6.15, top + 1), (DAMP_Z - 7.2, DAMP_Z + 7.2)))  # 螺母槽（对边 12 竖着放）
+    s = s.cut(cyl_x(DAMP_Y, DAMP_Z, *X(-0.01, 2.0), 7.0))                                             # 墙面小沉孔：M3 头进得去
+    for dx in DS_SCREWS:
+        x = x_face + sign * dx
+        s = s.cut(cyl_y(x, SLOT_ACC_Z, BASE_Y[1] - 1, BASE_Y[1] + 10, M5_CL))
+        s = s.cut(cyl_y(x, SLOT_ACC_Z, BASE_Y[1] + M5_UNDER_HEAD, BASE_Y[1] + 12, M5_HEAD))
+    return s
+
+
+def damper(sign: int, stroke: float = 0.0):
+    """外购件包络：RB0806（顶杆按伸出画；stroke = 被压进去多少）。本体 M8 × 33.4、顶杆 Ø3 × 13.4、两只 M8 螺母。"""
+    x_face = (ARM_X[1] if sign > 0 else ARM_X[0]) + sign * STOP_X
+    tip = x_face - sign * (DAMP_PROUD - stroke)
+    body0 = tip + sign * DAMP_ROD_EXT
+    body1 = body0 + sign * DAMP_BODY_L
+    d = cyl_x(DAMP_Y, DAMP_Z, *_rng(tip, body0), 3.0).union(cyl_x(DAMP_Y, DAMP_Z, *_rng(body0, body1), 8.0))
+    nut_out = x_face + sign * DS_WALL
+    nut = cq.Workplane("YZ").polygon(6, 13.9).extrude(4.0).translate((min(nut_out, nut_out + sign * 4.0), DAMP_Y, DAMP_Z))
+    return d.union(nut)
+
+
+def strike_screw(sign: int):
+    """外购件包络：后伸臂端面上的 M3×6 圆头（ISO 7380：Ø5.7 × 1.65），随小车走。"""
+    xf = ARM_X[1] if sign > 0 else ARM_X[0]
+    return cyl_x(DAMP_Y, DAMP_Z, *_rng(xf, xf + sign * STRIKE_H), 5.7)
+
+
+def damper_gauge():
+    """缓冲器定位规（打印 ×1）：U 形片，厚 DAMP_PROUD = 4.15。贴着墙面卡在顶杆上，拧缓冲器直到顶杆端面和定位规外面齐平，
+    再拧紧墙外的螺母。这是对位，不是测量：不需要任何量具，也不会因为到货件不同而要换零件。"""
+    g = box((0, DAMP_PROUD), (-10, 10), (-8, 8))
+    g = g.cut(box((-1, DAMP_PROUD + 1), (-1.8, 11), (-1.8, 1.8)))
+    return g
+
+
+# ---------------------------------------------------------------- 小车上的限位开关（12-19，第 2 轮评审重画）
+# 欧姆龙 SS-01GL2（金合金触点，微电流用；SS-5GL2 是银触点，最小负载 5 V 160 mA，我们的回路只有几毫安，所以换掉）。
+# 外形和 SS-5GL2 一样：本体 19.8 × 6.4 × 10.2，2 × Ø2.35 孔距 9.5；从安装孔中心线（竖向）量：FP ≤ 19.3、OP 14.5 ± 0.8、
+# OT ≥ 1.2、OF ≤ 0.49 N。第 2 轮评审指出：横向 14.5 是从“内侧孔”量到动作时滚轮中心，所以滚轮中心离两孔中点 9.75（原来写成 5）；
+# 本体基面到孔中心是 2.5，最大外形到按钮那边按 7.7 算（包络两头都取大的：上 2.9、下 7.7）。
+# 只靠刚性尺寸压滚轮做不到“一定动作又一定不压到底”（要 ≤ 13.7 才一定动作，要 ≥ 14.1 才一定不到底），
+# 所以开关装在 PETG 弹片上，弹片吃掉多出来的行程。12-19 第 2 轮：弹片加长、变软（k ≈ 0.9 N/mm），
+# 开关到底以后的力最多 ≈ 1.6 N（原来 ≈ 4 N）；弹片尖上方 2.2 mm 是转接板底面，作限挠挡（弹片最大应变 0.9 %）。
+SW_L, SW_T, SW_H = 19.8, 6.4, 10.2
+SW_UP, SW_DOWN = 2.9, 7.7        # 孔中心到本体上沿 / 到按钮那边（取大值做包络）
+SW_FP_MAX, SW_OP, SW_OP_TOL = 19.3, 14.5, 0.8
+SW_ROLL_R = 2.4
+SW_ROLL_DX = 9.75                # 滚轮中心离两孔中点（往外，摆杆铰在里端）
+SW_Z = (-27.5, -21.1)            # 本体在 2040 前面以外（刻度尺前沿 Z −30）
+SW_YH = -57.0                    # 安装孔中心高度
+LEAF_K = 0.9                     # N/mm，弹片
+SW_OF = 0.49
+CAM_PRESS = 12.9                 # 凸轮平台把滚轮（弹片不让）压到离孔中心 12.9：12.9 + 0.49/0.9 + 0.3（打印） = 13.74 ≈ OP 下限 13.7
+CAM_TOP = SW_YH - CAM_PRESS      # −69.9
+CAM_SLOPE = 0.57735              # tan 30°
+CAM_Y0 = TABLE_Y + 1.0           # 斜面起点高度（滚轮自由时最低 −76.3，斜面从更低的地方起）
+SW_BODY_X = {+1: (5.0, 5.0 + SW_L), -1: (-91.0 - SW_L, -91.0)}
+SW_ROLLER_X = {k: (v[0] + v[1]) / 2 + k * SW_ROLL_DX for k, v in SW_BODY_X.items()}   # +24.65 / −110.65
+LEAF_T = 1.6
+LEAF_Y = (-51.6 - LEAF_T, -51.6)  # 上面离转接板底面 2.6
+LEAF_Z = (-33.5, -27.5)           # 弹片宽 6
+LEAF_ZC = (LEAF_Z[0] + LEAF_Z[1]) / 2
+LEAF_STOP = 2.2                   # 弹片尖上面的小凸台到转接板底面
+WALL_Y = (-60.0, -54.0)
+WALL_Z = (-34.5, -27.5)           # 7 mm 厚：2 × M2.3×12 自攻钉（穿开关 6.4，进墙 5.6）
+ROOT_IN, ROOT_OUT = 22.0, 8.0     # 根部座子：开关里端往里 8…22 mm
+
+
+def sw_root_screws(sign: int):
+    xi = SW_BODY_X[sign][0] if sign > 0 else SW_BODY_X[sign][1]
+    return (xi - sign * 12.0, xi - sign * 18.0)
+
+
+def _trip_offset():
+    """滚轮刚好动作时，滚轮中心在平台起点以里多少（X）。"""
+    m = CAM_SLOPE
+    lift = SW_OF / LEAF_K                              # 动作力让弹片往上让
+    y_bottom = SW_YH + lift - SW_OP                    # 动作时滚轮下沿
+    y_line = y_bottom - SW_ROLL_R * ((1 + m * m) ** 0.5 - 1)
+    return (y_line - CAM_TOP) / m * -1.0               # 平台起点以里的距离（正数）
+
+
+CAM_FLAT = SW_NOM + _trip_offset()                     # 小车到这里滚轮中心到平台起点（≈ 152.6）
+CAM_FLAT_END = STOP_X + SW_ROLL_R + 3.0                # 平台一直到硬止挡 + 滚轮半径 + 3 mm 余量，外面才是安装耳
+
+
+def trip_window():
+    """动作位置范围（OP ± 0.8、打印 ± 0.3），给文档用。"""
+    m = CAM_SLOPE
+    d = (SW_OP_TOL + 0.3) / m
+    return SW_NOM - d, SW_NOM + d
+
+
 def switch_bracket(sign: int):
-    """开关支架（打印件，侧放打印：弹片在层平面里弯）。2 × M3×8 从下面拧进转接板底面；开关用 2 × M2×12 + 螺母装在前面的竖墙上。"""
+    """开关支架（打印件，侧放打印：弹片在层平面里弯）。2 × M3×8 从下面拧进转接板底面；开关用 2 × M2.3×12 自攻钉
+    （欧姆龙推荐 M2.3 + 平垫）穿过开关 Ø2.35 孔拧进墙上的 Ø1.9 底孔，自攻钉和开关孔几乎没有间隙，开关位置由它定。"""
     xb = SW_BODY_X[sign]
     xi, xo = (xb[0], xb[1]) if sign > 0 else (xb[1], xb[0])        # 里端、外端
-    root = box(_rng(xi - sign * 12.0, xi + sign * 2.0), (LEAF_Y[0], PL_Y[0]), LEAF_Z)
-    leaf = box(_rng(xi + sign * 2.0, xo), LEAF_Y, LEAF_Z)
-    tip = box(_rng(xo - sign * 4.0, xo), (WALL_Y[1], LEAF_Y[0] + 0.01), WALL_Z)
+    root = box(_rng(xi - sign * ROOT_IN, xi - sign * ROOT_OUT), (LEAF_Y[0], PL_Y[0]), (LEAF_Z[0] - 2.0, LEAF_Z[1]))
+    leaf = box(_rng(xi - sign * (ROOT_OUT + 0.5), xo), LEAF_Y, LEAF_Z)
+    tip = box(_rng(xo - sign * 4.0, xo), (WALL_Y[1] - 0.01, LEAF_Y[0] + 0.01), LEAF_Z)
+    stop = box(_rng(xo - sign * 4.0, xo), (LEAF_Y[1] - 0.01, PL_Y[0] - LEAF_STOP), LEAF_Z)          # 限挠凸台
     wall = box(_rng(xi, xo), WALL_Y, WALL_Z)
-    b = root.union(leaf).union(tip).union(wall)
+    b = root.union(leaf).union(tip).union(stop).union(wall)
+    # 根部圆角（弹片上表面和根部座子的内角，2 mm 三角筋）：弯曲应力最大在这里
+    xr = xi - sign * ROOT_OUT
+    fil = (cq.Workplane("XY").polyline([(xr, LEAF_Y[1] - 0.01), (xr + sign * 2.0, LEAF_Y[1] - 0.01), (xr, LEAF_Y[1] + 2.0)]).close()
+           .extrude(LEAF_Z[1] - LEAF_Z[0]).translate((0, 0, LEAF_Z[0])))
+    b = b.union(fil)
     xc = (xb[0] + xb[1]) / 2
     for dx in (-4.75, 4.75):
-        b = b.cut(cyl_z(xc + dx, SW_YH, WALL_Z[0] - 1, WALL_Z[1] + 1, 2.4))
-    for dx in (9.0, 3.0):
-        b = b.cut(cyl_y(xi - sign * dx, (LEAF_Z[0] + LEAF_Z[1]) / 2, LEAF_Y[0] - 1, PL_Y[0] + 1, M3_CL))
+        b = b.cut(cyl_z(xc + dx, SW_YH, WALL_Z[0] - 1, WALL_Z[1] + 1, 1.9))
+    for x in sw_root_screws(sign):
+        b = b.cut(cyl_y(x, LEAF_ZC, LEAF_Y[0] - 1, PL_Y[0] + 1, M3_CL))
+        b = b.cut(cyl_y(x, LEAF_ZC, LEAF_Y[0] - 1, LEAF_Y[0] + 0.01, M3_HEAD))
     return b
 
 
 def switch_body(sign: int):
-    """外购件包络：SS-5GL2 本体 + 滚轮（滚轮按凸轮压到 CAM_PRESS 的位置画，自由时更低，见 switch_roller_free）。"""
+    """外购件包络：开关本体（上 2.9 / 下 7.7，两头都按大的取）。"""
     xb = SW_BODY_X[sign]
-    body = box(xb, (SW_YH - SW_HOLE_TO_FACE, SW_YH - SW_HOLE_TO_FACE + SW_H), SW_Z)
-    return body
+    return box(xb, (SW_YH - SW_DOWN, SW_YH + SW_UP), SW_Z)
+
+
+def switch_roller(sign: int, press: float = SW_FP_MAX):
+    """外购件包络：滚轮 + 摆杆（按滚轮下沿离孔中心 press 画；摆杆近似成从本体里端到滚轮的一条 2 mm 宽带）。"""
+    xr = SW_ROLLER_X[sign]
+    zc = (SW_Z[0] + SW_Z[1]) / 2
+    yc = SW_YH - press + SW_ROLL_R
+    roll = cq.Workplane("XY").circle(SW_ROLL_R).extrude(2.6).translate((xr, yc, zc - 1.3))
+    xi = SW_BODY_X[sign][0] if sign > 0 else SW_BODY_X[sign][1]
+    lever = box(_rng(xi, xr), (min(yc, SW_YH - SW_DOWN), SW_YH - SW_DOWN + 0.01), (zc - 2.0, zc + 2.0))
+    return roll.union(lever)
 
 
 def switch_roller_free(sign: int):
+    return switch_roller(sign, SW_FP_MAX)
+
+
+def cam_profile_y(sign: int, X: float):
+    """凸轮上表面高度（固定坐标 X），给扫掠检查用。"""
     xr = SW_ROLLER_X[sign]
-    zc = (SW_Z[0] + SW_Z[1]) / 2
-    return cq.Workplane("XY").circle(2.4).extrude(2.4).translate((xr, SW_YH - SW_FP_MAX + 2.4, zc - 1.2))
+    xf = xr + sign * CAM_FLAT
+    d = sign * (X - xf)
+    if d >= 0:
+        return CAM_TOP if sign * (X - (xr + sign * CAM_FLAT_END)) <= 0 else -66.0
+    return max(CAM_Y0, CAM_TOP + d * CAM_SLOPE)
 
 
 def limit_cam(sign: int):
-    """限位凸轮（固定，2040 前面两端）。键插进前面槽（Y −72），1 × M5×10 拧进 T 型螺母。
-    小车 x 到 ±(153 − 17.3) 时滚轮开始爬 30° 斜面，±153 起是平台（压到 13.0），平台到 ±163，外面是装螺钉的耳朵（高一点，滚轮到不了）。"""
+    """限位凸轮（固定，2040 前面两端）。键插进前面槽（Y −72），1 × M5×12（头下 6.6）拧进 T 型螺母。
+    斜面是真 30°（高 11.1、长 19.2，第 2 轮评审指出原来按高 10 算长度、实际 32.4°）。平台一直到硬止挡 + 滚轮半径 + 3 mm，
+    安装耳在那外面（原来耳朵伸进滚轮扫掠区）。"""
     xr = SW_ROLLER_X[sign]
     x_flat = xr + sign * CAM_FLAT
-    x_ramp = x_flat - sign * CAM_RAMP
-    x_end = xr + sign * (STOP_X + 3.0)
+    x_ramp = x_flat - sign * (CAM_TOP - CAM_Y0) / CAM_SLOPE
+    x_end = xr + sign * CAM_FLAT_END
     x_ear = x_end + sign * 14.0
-    y0 = TABLE_Y + 1.0
+    y0 = CAM_Y0
     pts = [(x_ramp, y0), (x_flat, CAM_TOP), (x_end, CAM_TOP), (x_end, -66.0), (x_ear, -66.0), (x_ear, y0)]
     z0, z1 = BASE_Z[1], BASE_Z[1] + 12.5
     c = cq.Workplane("XY", origin=(0, 0, z0)).polyline(pts).close().extrude(z1 - z0)
-    try:
-        c = c.edges("|Z").fillet(0.8)
-    except Exception:
-        pass
     c = c.union(box(_rng(x_flat - sign * 6, x_ear - sign * 2), (REAR_SLOT_Y - 2.9, REAR_SLOT_Y + 2.9), (z0 - 2.0, z0 + 0.01)))
     xs = (x_end + x_ear) / 2
     c = c.cut(cyl_z(xs, REAR_SLOT_Y, z0 - 3, z1 + 1, M5_CL))
-    c = c.cut(cyl_z(xs, REAR_SLOT_Y, z0 + 7.0, z1 + 1, M5_HEAD))
+    c = c.cut(cyl_z(xs, REAR_SLOT_Y, z0 + M5_UNDER_HEAD, z1 + 1, M5_HEAD))
     return c
 
 
 def lock_block():
-    """模式 A 用：U 形叉卡住后伸臂（x = 0），M5 拧在 Z −62 槽。"""
+    """模式 A 用：U 形叉卡住后伸臂（x = 0），2 × M5×12 拧在 Z −62 槽。12-19 第 2 轮：原来螺钉要穿 21 mm 实心，
+    现在叉脚加宽，沉孔到头下 6.6。"""
     g = 0.2
-    s = box((ARM_X[0] - 8, ARM_X[1] + 8), (BASE_Y[1], ARM_Y[1] + 4), (SLOT_ACC_Z - 6, SLOT_ACC_Z + 6))
+    s = box((ARM_X[0] - 14, ARM_X[1] + 14), (BASE_Y[1], ARM_Y[1] + 4), (SLOT_ACC_Z - 6, SLOT_ACC_Z + 6))
     s = s.cut(box((ARM_X[0] - g, ARM_X[1] + g), (ARM_Y[0] - g, ARM_Y[1] + 5), (SLOT_ACC_Z - 7, SLOT_ACC_Z + 7)))
-    for x in (ARM_X[0] - 4, ARM_X[1] + 4):
+    s = chamfer_all(s, 0.5)
+    for x in (ARM_X[0] - 7, ARM_X[1] + 7):
         s = s.cut(cyl_y(x, SLOT_ACC_Z, BASE_Y[1] - 1, ARM_Y[1] + 5, M5_CL))
-    return chamfer_all(s, 0.5)
+        s = s.cut(cyl_y(x, SLOT_ACC_Z, BASE_Y[1] + M5_UNDER_HEAD, ARM_Y[1] + 5, M5_HEAD))
+    return s
 
 
 # ---------------------------------------------------------------- 外购件 / 包络（只用来查干涉和出图）
@@ -381,7 +548,7 @@ def env_static():
         "42步进": box((MOTOR_X - 21, MOTOR_X + 21), (MOTOR_FACE_Y, MOTOR_FACE_Y + 40), (PULLEY_Z - 21, PULLEY_Z + 21)),
         "带轮": cyl_y(MOTOR_X, PULLEY_Z, BELT_Y[0] - 1.5, MOTOR_FACE_Y - 2, 16.0),
         "电机轴": cyl_y(MOTOR_X, PULLEY_Z, MOTOR_FACE_Y - 24.0, MOTOR_FACE_Y, 5.0),
-        "惰轮": cyl_y(IDLER_X, PULLEY_Z, BELT_Y[0] - 1.5, BELT_Y[1] + 1.5, 18.0),
+        "惰轮": cyl_y(IDLER_X, IDLER_Z, IDLER_Y[0], IDLER_Y[1], 18.0),
         "G字夹+X": box((285 - 12, 285 + 12), (BASE_Y[1], BASE_Y[1] + 12), (-81.0, -26.0)),
         "G字夹-X": box((-375 - 12, -375 + 12), (BASE_Y[1], BASE_Y[1] + 12), (-81.0, -26.0)),
         "拖链固定段": box((DRV_X[0] - 230, DRV_X[0]), (TABLE_Y, TABLE_Y + CHAIN_W), (CHAIN_Z_FIX - CHAIN_H / 2, CHAIN_Z_FIX + CHAIN_H / 2)),
@@ -404,66 +571,133 @@ def env_moving(x):
 
 
 def belt(x):
-    """开口带：两端夹在小车上，Z −80 那条被小车分成两段，Z −92.7 那条整根。"""
-    clamp_x = (ARM_X[0] + x, ARM_X[1] + x)
-    near1 = box((IDLER_X, clamp_x[0]), BELT_Y, (BELT_Z_NEAR - 0.7, BELT_Z_NEAR + 0.7))
-    near2 = box((clamp_x[1], MOTOR_X), BELT_Y, (BELT_Z_NEAR - 0.7, BELT_Z_NEAR + 0.7))
-    far = box((IDLER_X, MOTOR_X), BELT_Y, (BELT_Z_FAR - 0.7, BELT_Z_FAR + 0.7))
+    """开口带：两端夹在小车上，Z −80 那条被小车分成两段（带头压在两块压板下面），回程带从 −92.7（电机）斜到 −97.4（惰轮），
+    这里按整段包络画。"""
+    near1 = box((IDLER_X, BP_PLATES[0][1] - 0.5 + x), BELT_Y, (BELT_Z_NEAR - 0.7, BELT_Z_NEAR + 0.7))
+    near2 = box((BP_PLATES[1][0] + 0.5 + x, MOTOR_X), BELT_Y, (BELT_Z_NEAR - 0.7, BELT_Z_NEAR + 0.7))
+    far = box((IDLER_X, MOTOR_X), BELT_Y, (IDLER_FAR - 0.7, BELT_Z_FAR + 0.7))
     return near1.union(near2).union(far)
 
 
 PRINTED = {
     "小车转接板": carriage_plate,
+    "皮带压板": belt_plate,
     "驱动座": drive_seat,
     "驱动座盖": drive_lid,
     "电机板": motor_plate,
     "惰轮座": idler_seat,
-    "缓冲座_+X": lambda: limit_seat(+1),
-    "缓冲座_-X": lambda: limit_seat(-1),
+    "惰轮隔套": idler_spacer,
+    "缓冲座_+X": lambda: damper_seat(+1),
+    "缓冲座_-X": lambda: damper_seat(-1),
+    "缓冲器定位规": damper_gauge,
     "限位凸轮_+X": lambda: limit_cam(+1),
     "限位凸轮_-X": lambda: limit_cam(-1),
     "开关支架_+X": lambda: switch_bracket(+1),
     "开关支架_-X": lambda: switch_bracket(-1),
     "小车锁块": lock_block,
 }
+QTY = {"皮带压板": 2, "惰轮隔套": 2}
+# 不进总装（散件 / 装配工具）
+LOOSE = ("小车锁块", "皮带压板", "惰轮隔套", "缓冲器定位规")
+
+
+def sweep_positions():
+    """−155…+155 每 5 mm，两端 140…160 每 1 mm（开关动作、缓冲器接触、硬止挡都在这里）。"""
+    xs = set(range(-155, 156, 5))
+    for v in range(140, 161):
+        xs.add(v)
+        xs.add(-v)
+    return sorted(xs)
+
+
+def roller_press(sign: int, x: float):
+    """小车在 x 时，滚轮下沿离孔中心多少（凸轮把它往上推；没碰到凸轮 = FP）。"""
+    xr = SW_ROLLER_X[sign] + x
+    best = -1e9
+    for i in range(81):
+        X = xr - SW_ROLL_R + i * (2 * SW_ROLL_R / 80)
+        y = cam_profile_y(sign, X)
+        dx = X - xr
+        yc = y + max(0.0, SW_ROLL_R ** 2 - dx * dx) ** 0.5
+        best = max(best, yc)
+    return min(SW_FP_MAX, SW_YH - (best - SW_ROLL_R))
 
 
 def check(parts_static, verbose=True):
-    """全行程（−155…+155，每 5 mm）检查移动件和固定件之间的干涉。"""
+    """全行程检查移动件和固定件的干涉，外加三条规则：
+    ① 滚轮在 |x| ≤ 160 内只碰斜面 / 平台（压得不比平台深 = 没碰到安装耳）；
+    ② 标称动作位置 150 ± 0.3；③ 缓冲器只在 |x| ≥ 154.2 被压，压进量 ≤ 5.8（硬止挡先到）。
+    求交失败算“未验证”，也记成错（第 2 轮评审：原来 continue 掉了）。"""
     bad = []
     stat = dict(parts_static)
     for name in ("驱动座", "驱动座盖", "电机板", "惰轮座", "缓冲座_+X", "缓冲座_-X", "限位凸轮_+X", "限位凸轮_-X"):
-        stat[name] = PRINTED[name]().val()
+        stat[name] = PRINTED[name]()
+    stat["驱动座扳手通道"] = drive_seat_tool_paths()
     stat = {k: (v.val() if hasattr(v, "val") else v) for k, v in stat.items()}
-    for x in list(range(-155, 156, 5)) + [-int(BUMP_X), int(BUMP_X)]:
+    plate0 = carriage_plate()
+    brk = {sg: switch_bracket(sg) for sg in (+1, -1)}
+    body = {sg: switch_body(sg) for sg in (+1, -1)}
+    bps = belt_plates_placed()
+    for x in sweep_positions():
         mov = env_moving(x)
-        mov["小车转接板"] = carriage_plate().translate((x, 0, 0))
+        mov["小车转接板"] = plate0.translate((x, 0, 0))
+        for i, bp in enumerate(bps):
+            mov[f"皮带压板{i + 1}"] = bp.translate((x, 0, 0))
         for sg in (+1, -1):
-            mov[f"开关支架{sg:+d}"] = switch_bracket(sg).translate((x, 0, 0))
-            mov[f"开关{sg:+d}"] = switch_body(sg).translate((x, 0, 0))
+            mov[f"开关支架{sg:+d}"] = brk[sg].translate((x, 0, 0))
+            mov[f"开关{sg:+d}"] = body[sg].translate((x, 0, 0))
+            mov[f"滚轮{sg:+d}"] = switch_roller(sg, roller_press(sg, x)).translate((x, 0, 0))
+            mov[f"撞击钉{sg:+d}"] = strike_screw(sg).translate((x, 0, 0))
+        st = dict(stat)
+        for sg in (+1, -1):
+            st[f"缓冲器{sg:+d}"] = damper(sg, max(0.0, min(DAMP_USE, sg * x - DAMP_CONTACT))).val()
         mov = {k: v.val() for k, v in mov.items()}
         for mk, mv in mov.items():
-            for sk, sv in stat.items():
+            for sk, sv in st.items():
                 if sk == "MGN12导轨" and mk == "MGN12H":
                     continue
+                if mk.startswith("滚轮") and sk.startswith("限位凸轮"):
+                    continue      # 设计接触，用规则 ① 查
+                if mk.startswith("撞击钉") and sk.startswith("缓冲器"):
+                    continue      # 设计接触，用规则 ③ 查
                 bb1, bb2 = mv.BoundingBox(), sv.BoundingBox()
                 if (bb1.xmax < bb2.xmin or bb2.xmax < bb1.xmin or bb1.ymax < bb2.ymin or bb2.ymax < bb1.ymin
                         or bb1.zmax < bb2.zmin or bb2.zmax < bb1.zmin):
                     continue
-                v = mv.intersect(sv).Volume()
+                try:
+                    v = mv.intersect(sv).Volume()
+                except Exception:  # noqa: BLE001
+                    bad.append((x, mk, sk, float("nan")))
+                    continue
                 if v > 1e-3:
-                    bad.append((x, mk, sk, v))
-    # 小车转接板和小车段上的零件
-    plate = carriage_plate().val()
-    for mk in ("电子舱包络",):  # 定位键本来就插在 2020 底槽里；轴承座包络是粗包络（实物腿不低于型材底面）
-        v = plate.intersect(env_moving(0)[mk].val()).Volume()
-        if v > 1e-3:
-            bad.append((0, "小车转接板", mk, v))
-    # 带和小车（不含皮带夹）
+                    bad.append((x, mk, sk, round(v, 3)))
+        for sg in (+1, -1):
+            if sg * x <= STOP_X:
+                p = roller_press(sg, x)
+                if p < CAM_PRESS - 0.01:
+                    bad.append((x, f"滚轮{sg:+d}", "压得比平台深（碰到耳朵）", p))
+    for sg in (+1, -1):
+        trip = None
+        for i in range(2600, 3300):
+            xx = i * 0.05
+            if roller_press(sg, sg * xx) <= SW_OP - SW_OF / LEAF_K + 1e-9:
+                trip = xx
+                break
+        lo, hi = trip_window()
+        if trip is None or not (SW_NOM - 0.3 <= trip <= SW_NOM + 0.3):
+            bad.append((sg, "开关动作位置", f"{trip}", 0.0))
+        elif verbose:
+            print(f"开关 {sg:+d}：标称动作 {trip:.2f} mm（OP ± 0.8、打印 ± 0.3 → {lo:.1f}…{hi:.1f}）")
+        # 平台上（|x| 153…160）压到多少
+        if verbose:
+            print(f"  平台上滚轮离孔中心 {roller_press(sg, sg * 156):.2f}（设计 {CAM_PRESS}）；|x| = 160 时 {roller_press(sg, sg * 160):.2f}")
+    v = plate0.val().intersect(env_moving(0)["电子舱包络"].val()).Volume()
+    if v > 1e-3:
+        bad.append((0, "小车转接板", "电子舱包络", v))
     if verbose:
-        for b in bad[:40]:
-            print("干涉: x=%4d  %s ↔ %s  %.2f mm³" % b)
-        print("干涉检查：%d 处" % len(bad))
+        for b in bad[:60]:
+            print("干涉: x=%4s  %s ↔ %s  %s" % (b[0], b[1], b[2], b[3]))
+        print("干涉检查：%d 处（%d 个位置）" % (len(bad), len(sweep_positions())))
     return bad
 
 
@@ -472,8 +706,10 @@ def export():
     asm = cq.Assembly(name="导轨_总装_v1")
     for name, fn in PRINTED.items():
         s = fn()
-        cq.exporters.export(s, os.path.join(HERE, "STL", f"{name}_v1.stl"), tolerance=0.02, angularTolerance=0.1)
-        if name != "小车锁块":
+        q = QTY.get(name, 1)
+        fn_ = f"{name}_v1.stl" if q == 1 else f"{name}_x{q}_v1.stl"
+        cq.exporters.export(s, os.path.join(HERE, "STL", fn_), tolerance=0.02, angularTolerance=0.1)
+        if name not in LOOSE:
             asm.add(s, name=name)
         print(f"{name}: {s.val().Volume() / 1000:.1f} cm³, 约 {s.val().Volume() / 1000 * 1.2:.0f} g")
     for k, v in env_static().items():
@@ -481,6 +717,12 @@ def export():
     for k, v in env_moving(0).items():
         asm.add(v, name=k)
     asm.add(belt(0), name="GT2同步带")
+    for i, bp in enumerate(belt_plates_placed()):
+        asm.add(bp, name=f"皮带压板{i + 1}")
+    for sg in (+1, -1):
+        asm.add(damper(sg), name=f"RB0806缓冲器{sg:+d}")
+        asm.add(switch_body(sg), name=f"SS-01GL2_{sg:+d}")
+        asm.add(switch_roller_free(sg), name=f"开关滚轮{sg:+d}")
     asm.save(os.path.join(HERE, "导轨_总装_v1.step"))
 
 

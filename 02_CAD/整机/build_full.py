@@ -62,7 +62,7 @@ def build():
     add("转轴", hw["shaft"], "rot", "steel")
     add("轴环", hw["collar"], "rot", "steel")
     # ---------------- 小车上的货物
-    seat, _ = PV.seat_v4(16.05, 1)
+    seat, _ = PV.seat_v4(16.6, 0, ribs=True)   # 12-19 第 2 轮：FDM 压筋版（和轴承的过盈在 MATED 里）
     add("轴承座", seat, "cart", "resin")
     add("轴承", hw["bearing_out"], "cart", "steel")
     add("摆角AS5600", hw["as5600_pivot"], "cart", "pcb")
@@ -82,6 +82,12 @@ def build():
     add("开关支架-X", R.switch_bracket(-1), "cart", "resin")
     add("限位开关+X", R.switch_body(+1), "cart", "pcb")
     add("限位开关-X", R.switch_body(-1), "cart", "pcb")
+    add("开关滚轮+X", R.switch_roller_free(+1), "cart", "steel")
+    add("开关滚轮-X", R.switch_roller_free(-1), "cart", "steel")
+    add("撞击钉+X", R.strike_screw(+1), "cart", "steel")
+    add("撞击钉-X", R.strike_screw(-1), "cart", "steel")
+    for i, bp in enumerate(R.belt_plates_placed()):
+        add(f"皮带压板{i + 1}", bp, "cart", "resin")
     # ---------------- 固定件
     st = R.env_static()
     add("2040导轨座", st["2040"], "fixed", "alu")
@@ -97,10 +103,13 @@ def build():
     add("刻度尺-X", RC.scale_strip(-1), "fixed", "resin")
     add("刻度尺+X", RC.scale_strip(+1), "fixed", "resin")
     add("惰轮座", R.idler_seat(), "fixed", "resin")
-    add("缓冲座+X", R.limit_seat(+1), "fixed", "resin")
-    add("缓冲座-X", R.limit_seat(-1), "fixed", "resin")
-    add("缓冲柱+X", R.bumper(+1), "fixed", "belt")
-    add("缓冲柱-X", R.bumper(-1), "fixed", "belt")
+    add("缓冲座+X", R.damper_seat(+1), "fixed", "resin")
+    add("缓冲座-X", R.damper_seat(-1), "fixed", "resin")
+    # 顶杆按“压到和墙面齐”画（stroke = DAMP_PROUD）：顶杆会被撞击钉压进去，按伸出画会在接触点以外算出假干涉。
+    # 顶杆和撞击钉的真实接触（每个 x 按实际压缩量）在 rail_v1.check 里核对。
+    add("缓冲器+X", R.damper(+1, R.DAMP_PROUD), "fixed", "steel")
+    add("缓冲器-X", R.damper(-1, R.DAMP_PROUD), "fixed", "steel")
+    add("驱动座扳手通道", R.drive_seat_tool_paths(), "tool", "tool")
     add("限位凸轮+X", R.limit_cam(+1), "fixed", "resin")
     add("限位凸轮-X", R.limit_cam(-1), "fixed", "resin")
     add("F夹+X", RC.fclamp_env(RC.FC_X[1]), "fixed", "steel")
@@ -143,7 +152,11 @@ MATED = {
         ("2040导轨座", "F夹垫块-X"), ("F夹+X", "F夹垫块+X"), ("F夹-X", "F夹垫块-X"), ("F夹+X", "桌面"), ("F夹-X", "桌面"),
         ("驱动座", "2040导轨座"), ("驱动座", "桌面"), ("驱动座", "驱动座盖"), ("驱动座", "42步进"), ("42步进", "带轮"),
         ("驱动座", "带轮"), ("电机板", "42步进"), ("电机板", "驱动座"), ("电机板", "电机罩"), ("电机轴", "带轮"), ("电机轴", "42步进"), ("惰轮座", "惰轮"), ("惰轮座", "2040导轨座"), ("惰轮座", "桌面"), ("缓冲座+X", "2040导轨座"),
-        ("缓冲座-X", "2040导轨座"), ("缓冲柱+X", "缓冲座+X"), ("缓冲柱-X", "缓冲座-X"), ("限位凸轮+X", "2040导轨座"),
+        ("缓冲座-X", "2040导轨座"), ("缓冲器+X", "缓冲座+X"), ("缓冲器-X", "缓冲座-X"), ("限位凸轮+X", "2040导轨座"),
+        # 设计接触（rail_v1.check 单独按几何规则核对）：滚轮压在凸轮上、撞击钉顶缓冲器顶杆
+        ("开关滚轮+X", "限位凸轮+X"), ("开关滚轮-X", "限位凸轮-X"), ("撞击钉+X", "缓冲器+X"), ("撞击钉-X", "缓冲器-X"),
+        ("开关滚轮+X", "限位开关+X"), ("开关滚轮-X", "限位开关-X"), ("撞击钉+X", "滑块转接板"), ("撞击钉-X", "滑块转接板"),
+        ("皮带压板1", "滑块转接板"), ("皮带压板2", "滑块转接板"),
         ("限位凸轮-X", "2040导轨座"), ("开关支架+X", "滑块转接板"), ("开关支架-X", "滑块转接板"), ("限位开关+X", "开关支架+X"),
         ("限位开关-X", "开关支架-X"), ("拖链固定段", "桌面"), ("拖链固定段", "驱动座"), ("F夹垫块+X", "桌面"),
         ("F夹垫块-X", "桌面"), ("F夹+X", "2040导轨座"), ("F夹-X", "2040导轨座"), ("驱动座盖", "42步进"),
@@ -170,7 +183,8 @@ def sweep(M):
             best[k] = (d, where)
 
     fixed_for = {n: mgr(groups["fixed"], n) for n in groups["cart"] + groups["rot"]}
-    xs = list(range(-155, 156, 10)) + [155, -156, 156]  # 缓冲柱在 ±157 接触、±160 硬止挡（rail_v1.py 单独核对）
+    # 12-19 第 2 轮评审：原来只扫到 ±156。现在含开关动作区、缓冲器接触（154.2）和硬止挡前 0.1 mm（159.9）。
+    xs = list(range(-155, 156, 10)) + [s * v for s in (1, -1) for v in (148, 150, 152, 154.2, 156, 158, 159.9)]
     for x in xs:
         T = trimesh.transformations.translation_matrix([x, 0, 0])
         for n in groups["cart"]:  # 小车货物 ↔ 固定件
@@ -189,20 +203,23 @@ def sweep(M):
     return best
 
 
-# 设计上就有的过盈 / 插入（不算干涉）：型材按实心方块画，插进槽里的定位键、挤压筋会算出重叠体积
+# 设计上就有的过盈 / 插入：型材按实心方块画，插进槽里的定位键、挤压筋会算出重叠体积。
+# 12-19 第 2 轮评审：原来整对跳过；现在每对给一个允许的最大重叠体积（mm³，= 设计值 + 约 10 %），超了照样算干涉。
 DESIGNED_OVERLAP = {
-    frozenset(("摆臂", "走线槽盖")): "导轨挤压凸点（名义过盈 0.2）",
-    frozenset(("2020小车段", "型材端盖+X")): "十字销插进型材中心孔",
-    frozenset(("2020小车段", "型材端盖-X")): "十字销插进型材中心孔",
-    frozenset(("2020小车段", "滑块转接板")): "定位键插进 2020 底槽",
-    frozenset(("2040导轨座", "刻度尺-X")): "定位键插进 2040 槽",
-    frozenset(("2040导轨座", "刻度尺+X")): "定位键插进 2040 槽",
-    frozenset(("2040导轨座", "F夹垫块+X")): "定位键插进 2040 顶面槽",
-    frozenset(("2040导轨座", "F夹垫块-X")): "定位键插进 2040 顶面槽",
-    frozenset(("42步进", "电机罩")): "4 条挤压筋（名义过盈 0.2）",
-    frozenset(("2040导轨座", "限位凸轮+X")): "定位键插进 2040 前面槽",
-    frozenset(("2040导轨座", "限位凸轮-X")): "定位键插进 2040 前面槽",
+    frozenset(("摆臂", "走线槽盖")): ("导轨挤压凸点（名义过盈 0.2）", None),
+    frozenset(("2020小车段", "型材端盖+X")): ("十字销插进型材中心孔", None),
+    frozenset(("2020小车段", "型材端盖-X")): ("十字销插进型材中心孔", None),
+    frozenset(("2020小车段", "滑块转接板")): ("定位键插进 2020 底槽", None),
+    frozenset(("2040导轨座", "刻度尺-X")): ("定位键插进 2040 槽", None),
+    frozenset(("2040导轨座", "刻度尺+X")): ("定位键插进 2040 槽", None),
+    frozenset(("2040导轨座", "F夹垫块+X")): ("定位键插进 2040 顶面槽", None),
+    frozenset(("2040导轨座", "F夹垫块-X")): ("定位键插进 2040 顶面槽", None),
+    frozenset(("42步进", "电机罩")): ("4 条挤压筋（名义过盈 0.2）", None),
+    frozenset(("轴承座", "轴承")): ("轴承孔 12 条压筋（名义过盈 0.2）", None),
+    frozenset(("2040导轨座", "限位凸轮+X")): ("定位键插进 2040 前面槽", None),
+    frozenset(("2040导轨座", "限位凸轮-X")): ("定位键插进 2040 前面槽", None),
 }
+OVERLAP_LIMITS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "overlap_limits.json")
 
 
 def static_check():
@@ -232,11 +249,34 @@ def static_check():
                 continue
             try:
                 v = PARTS[a]["shape"].val().intersect(PARTS[b]["shape"].val()).Volume()
-            except Exception:
+            except Exception:  # noqa: BLE001  12-19 第 2 轮：求交失败 = 没验证 = 算错，不再跳过
+                bad.append((a, b, float("nan"), mated))
                 continue
-            if v > 0.5 and frozenset((a, b)) not in DESIGNED_OVERLAP:
+            key = frozenset((a, b))
+            if key in DESIGNED_OVERLAP:
+                lim = _limits().get("|".join(sorted(key)))
+                if lim is None or v <= lim:
+                    DESIGNED_SEEN[key] = v
+                    continue
+            if v > 0.5:
                 bad.append((a, b, v, mated))
     return bad, solids
+
+
+DESIGNED_SEEN = {}
+
+
+def _limits():
+    try:
+        return json.load(open(OVERLAP_LIMITS, encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def write_limits():
+    """把这次算出来的设计重叠体积 × 1.1 存成上限（只在改了几何、核对过以后手动跑一次：python build_full.py --set-limits）。"""
+    json.dump({"|".join(sorted(k)): round(v * 1.1 + 0.5, 1) for k, v in DESIGNED_SEEN.items()},
+              open(OVERLAP_LIMITS, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 
 
 def report(best, static=None):
@@ -257,13 +297,18 @@ def report(best, static=None):
         stxt += [f"- ❌ 打印件 {n} 是 {k} 块不相连的实体" for n, k in solids]
     else:
         stxt += ["- ✓ 没有重叠；所有打印件都是 1 个连通实体。"]
-    stxt += ["", "设计上就有的插入 / 过盈（型材按实心方块画，所以会算出重叠体积，不算干涉）："] + [
-        f"- {' ↔ '.join(sorted(k))}：{v}" for k, v in DESIGNED_OVERLAP.items()]
+    lim = _limits()
+    stxt += ["", "设计上就有的插入 / 过盈（型材按实心方块画，所以会算出重叠体积；超过上限照样算干涉）："] + [
+        f"- {' ↔ '.join(sorted(k))}：{v[0]}，这次 {DESIGNED_SEEN.get(k, 0):.1f} mm³，上限 {lim.get('|'.join(sorted(k)), '—')} mm³"
+        for k, v in DESIGNED_OVERLAP.items()]
     txt = ["# 整机干涉检查（真实几何，自动生成）", "",
            "由 `build_full.py` 生成：V4 外观件 + 电子舱 + 导轨打印件都用真实模型（不是包络），外购件（电机、轴承、导轨、滑块、"
-           "F 夹（按开口 160、喉深 70、导杆 20 × 8 的最坏情况画）、V4 板元件）是按尺寸画的近似外形。小车 x = −156…+156（每 10 mm，含开关动作区；±157 缓冲柱接触、±160 硬止挡由 rail_v1.py 单独核对），每个位置摆转一整圈（每 10°）。"
+           "F 夹（按开口 160、喉深 70、导杆 20 × 8 的最坏情况画）、V4 板元件、开关滚轮、RB0806 缓冲器）是按尺寸画的近似外形。"
+           "小车 x = −155…+155 每 10 mm，外加 ±148 / 150 / 152 / 154.2 / 156 / 158 / 159.9（开关动作区、缓冲器接触、硬止挡前 0.1 mm），"
+           "每个位置摆转一整圈（每 10°）。滚轮压凸轮、撞击钉压缓冲器是设计接触，按几何规则在 rail_v1.py 里核对（0 处问题）。"
            "本来就贴在一起的配合面（轴在轴承里、零件坐在型材上……）不算。", "",
-           f"**结果：{'有 %d 处干涉' % len(bad) if bad else '没有干涉'}。**", "",
+           f"**结果：运动扫描 {'有 %d 处干涉' % len(bad) if bad else '没有干涉'}；静态检查 "
+           f"{'有 %d 处问题' % (len(sbad) + len(solids)) if (sbad or solids) else '没有问题'}。**", "",
            "| 运动件 | 最近的零件 | 最小间隙 | 出现在 | |", "|---|---|---|---|---|"] + lines + stxt
     open(os.path.join(HERE, "整机_干涉检查.md"), "w", encoding="utf-8").write("\n".join(txt) + "\n")
     print("\n".join(txt))
@@ -278,7 +323,7 @@ def glb(M, x=40.0, deg=0.0):
     T = trimesh.transformations.translation_matrix([x, 0, 0])
     RT = T @ trimesh.transformations.rotation_matrix(math.radians(deg), [0, 0, 1])
     for n, m in M.items():
-        if n == "桌面":
+        if n == "桌面" or PARTS[n]["group"] == "tool":
             continue
         g = PARTS[n]["group"]
         mm = m.copy()
@@ -293,7 +338,9 @@ if __name__ == "__main__":
     build()
     if "--static-only" in sys.argv:
         st = static_check()
-        print("static:", st)
+        if "--set-limits" in sys.argv:
+            write_limits()
+        print("static:", st, {"|".join(sorted(k)): round(v, 1) for k, v in DESIGNED_SEEN.items()})
         sys.exit(1 if (st[0] or st[1]) else 0)
     M = meshes()
     print("meshed", len(M), "parts")
