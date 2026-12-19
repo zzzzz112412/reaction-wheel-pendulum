@@ -1,0 +1,145 @@
+c87a7cc98281f8d9278d3e4e079f55ef081b967d
+
+[1] test_core.cpp, unchanged, Windows Zig C++ 0.14.1, -std=c++17 -DM_PI=3.14159265358979323846 -O1
+  B swing-up: catch 1.85 s, |x|max 98 mm, end BALANCE, rms 1.02 deg
+PASS  mode B swings up and balances inside the soft limit
+  C swing-up: catch 1.85 s, |x|max 79 mm, end BALANCE, rms 0.63 deg
+PASS  mode C swings up and balances inside the soft limit
+  A swing-up (no rail): catch 3.25 s, end BALANCE, rms 0.44 deg (none)
+PASS  mode A swings up with the wheel and balances (no rail)
+  A ARM at 3 deg + 40 deg/s push: end BALANCE, |x|max 0.0 mm, rms 0.46 deg
+PASS  mode A balances on the rail with the cart held
+  power-up: turns known 0, SWING refused (arm turn count unknown: check the cable hangs straight, then UNWOUND (or the GO gesture))
+PASS  after power-up the turn count is unknown and starts are refused
+PASS  UNWOUND refused with the arm out at 86 deg
+PASS  UNWOUND (or the GO gesture) with the arm held 34 deg out is accepted
+  wound 1.2 turns: turns 1.20, SWING refused (arm cable wound up: turn the arm back by hand)
+  unwound by hand: turns -0.00, SWING accepted
+PASS  arm turn counter blocks starts when wound and follows hand unwinding
+PASS  a new ZERO / SIGNP does not add a phantom turn (counter on the raw angle)
+PASS  a 0.2 s pivot reading gap makes the turn count unknown
+  DAMP started
+  spun while running: state FAULT, fault arm cable wound up, turns 1.50, CLEAR refused (arm cable wound up: turn the arm back by hand, then UNWOUND)
+PASS  winding past 1.5 turns faults and CLEAR waits for unwinding
+  B with 12 ms latency: end BALANCE, rms 0.99 deg, last-second |u|max 1.1 m/s^2
+PASS  mode B balances calmly with 12 ms stepper latency
+  (old LQR gains, same latency: last-second |u|max 15.0 m/s^2)
+PASS  old LQR gains chatter at the accel limit with latency (model sanity)
+  C with 20 ms latency + 10 ms wheel filter: end BALANCE, rms 0.59 deg, last-second |u|max 1.3 m/s^2
+PASS  mode C balances with 20 ms stepper latency and the wheel-speed filter
+  B push 80 deg/s: mode B, end BALANCE, |x|max 50 mm
+PASS  mode B rejects an 80 deg/s push
+PASS  B refused without rail
+PASS  mode change refused while swinging
+PASS  mode change allowed when hanging still
+PASS  B swing refused before HOME
+PASS  B swing accepted after HOME
+PASS  open -X switch trips a fault and invalidates HOME
+PASS  mode change refused in FAULT
+PASS  CLEAR refused while the switch is still open
+PASS  CLEAR accepted once it is closed
+PASS  swing refused after the limit trip until HOME again
+PASS  swing accepted after HOME again
+PASS  fast cart near the end trips before the soft limit (braking distance + latency)
+  x 126 mm, 0.5 m/s: trips with +15 m/s^2 queued 1, with -15 queued 0
+PASS  brake prediction counts the acceleration already in the step queue
+PASS  only a fall may be cleared by a gesture / the demo loop
+PASS  gesture ignored until the arm has been seen at the bottom
+PASS  gesture needs the full hold time
+PASS  bob held on the +X side = NEXT_MODE
+PASS  one action per gesture
+PASS  bob held on the -X side = GO
+PASS  beyond 70 deg is not a gesture
+PASS  gestures ignored while running
+PASS  mode cycle A->B->C->A, A only without rail
+  B hands-free from a 50 deg release: homes 1, damped 4.05 s, swing 5.23 s, balance 7.58 s, |x|max 80 mm, end BALANCE
+PASS  mode B: GO -> HOME -> damp -> swing-up -> balance, no laptop
+  A hands-free from a 50 deg release: inits 1, damped 4.24 s, swing 5.39 s, balance 8.64 s, end BALANCE
+PASS  mode A: GO -> INIT -> wheel damps -> swing-up -> balance
+  C hands-free (already homed): damped 3.25 s, balance 6.54 s, end BALANCE
+PASS  mode C: no re-home when already homed
+PASS  READY after HOME
+PASS  E-stop while idle (READY): fault, queue dropped, HOME invalid
+PASS  CLEAR refused while the E-stop is pressed
+PASS  released + CLEAR -> SAFE (no automatic restart)
+PASS  JOG refused until HOME again
+PASS  RAIL 0: -X input ignored
+PASS  RAIL 0: the E-stop permit still trips
+  HOME from x = +20 mm: done at 0 (done)
+PASS  HOME: direction test, seek, back-off, centre, arrival checked
+  HOME with DIR reversed: refused (cart moved towards +X (or the pivot sign is wrong): check SIGNP, then SIGNX)
+PASS  HOME stops after 4 mm when the cart moves the wrong way
+  E-stop during the seek: stopped (+X limit, E-stop pressed or 24 V off)
+PASS  E-stop during HOME is never taken for the home switch
+  start on the -X switch: refused (-X limit switch open (or its wire))
+PASS  HOME refused when the -X switch is already open
+PASS  JOG is a state of its own (not READY, so nothing stops it)
+PASS  JOGGING survives a control step
+PASS  a jog past the soft limit trips
+PASS  PULSE accepted when hanging still and idle
+PASS  PULSE drives the wheel
+PASS  PULSE ends by itself after 0.35 s and reports
+PASS  PULSE refused while swinging
+PASS  a 12 ms control period while running trips
+PASS  swing-up has a time limit
+PASS  demo loop restarts after a fall while armed
+PASS  STOP disarms: no restart after the fall
+
+all passed
+
+[2] repro_r3.cpp + unchanged MomentumCore.cpp
+while open: fault=fell over permitLost=1 armed=1
+restored without a new GO: SWINGUP
+UNWOUND without ZERO, 2 rad/s: 1
+known after 500ms interval, both samples valid: 1
+A jog late: control loop late homed=1
+B pulse with wheel sensor lost: PULSE wheelEnable=1
+DIR_TEST running continuously after 20s: busy=1
+actual +X, initial +0 deg: cart moved towards +X (or the pivot sign is wrong): check SIGNP, then SIGNX
+actual +X, initial +3 deg: SEEK
+actual +X, initial +4 deg: SEEK
+
+[3] recheck_r3.py
+D, mgl, J, Iw, ml: 85 0.11947634152500003 0.00143088606 5.321008590133103e-05 0.012179035833333336
+B worst 0-24 ms 0.9896536 at 0 ms, 24/30 ms 0.98963 0.9980924
+C worst 0-24 ms 0.9787463 at 24 ms, 24/30 ms 0.9787463 0.9892299
+B_report worst 0-24 ms 0.9899922 at 0 ms, 24/30 ms 0.9895407 0.9980345
+D, mgl, J, Iw, ml: 100 0.13624101840000002 0.00163595856 9.961254629629631e-05 0.013887973333333335
+B worst 0-24 ms 0.9894699 at 24 ms, 24/30 ms 0.9894699 0.9971778
+C worst 0-24 ms 0.9786318 at 0 ms, 24/30 ms 0.9785722 0.9895981
+Worst switch gap 13.744444444444445 OP lower limit 13.7
+Bus energy room 24 to 27 V (mJ) 15.3
+initial deg 0 actual dir -1 min max deg -1.6699 0.0 accepted True
+initial deg 0 actual dir 1 min max deg 0.0 1.6699 accepted False
+initial deg 2 actual dir -1 min max deg -2.1094 0.0 accepted True
+initial deg 2 actual dir 1 min max deg -2.2852 1.3184 accepted False
+initial deg 3 actual dir -1 min max deg -2.9883 0.0 accepted True
+initial deg 3 actual dir 1 min max deg -3.4277 1.2305 accepted True
+initial deg 4 actual dir -1 min max deg -4.3066 0.0 accepted True
+initial deg 4 actual dir 1 min max deg -4.7461 1.0547 accepted True
+initial deg 5 actual dir -1 min max deg -5.5371 0.0 accepted True
+initial deg 5 actual dir 1 min max deg -5.8887 0.9668 accepted True
+initial deg 10 actual dir -1 min max deg -11.7773 0.0 accepted True
+initial deg 10 actual dir 1 min max deg -12.041 0.4395 accepted True
+brake endpoint, mm [-15, -15, -15, -15, -15] 138.0833
+brake endpoint, mm [15, 15, 15, 15, -15] 147.8433
+
+[4] sweep_r3.py + cart_sim.py (diameter, mode, command latency in ms, result)
+85 0.16271829861111112
+85 B 6 Result(ok=True, why='OK', t_catch=1.8439999999998296, x_peak=0.09357853932747429, v_peak=0.6375961097302175, a_peak=13.490940997014718, f_peak=np.float64(12.020455107213008), rms_deg=1.0415120926022559, x_end=0.0004714840946252952)
+85 B 10 Result(ok=True, why='OK', t_catch=1.9619999999998166, x_peak=0.0832179528270305, v_peak=0.6616514693435255, a_peak=13.705290009285871, f_peak=np.float64(12.111240991614109), rms_deg=1.0891204032931443, x_end=-0.00600771743317451)
+85 B 20 Result(ok=False, why='停车预测会冲过 145', t_catch=1.4699999999998707, x_peak=0.12078739081274403, v_peak=0.7001574451560306, a_peak=15.0, f_peak=np.float64(12.785197520841884), rms_deg=nan, x_end=0.12078739081274403)
+85 B 24 Result(ok=False, why='停车预测会冲过 145', t_catch=2.1159999999998, x_peak=0.11982445841865769, v_peak=0.701893553095249, a_peak=15.0, f_peak=np.float64(12.795625762256645), rms_deg=nan, x_end=-0.11982445841865769)
+85 C 6 Result(ok=True, why='OK', t_catch=1.8439999999998296, x_peak=0.07856407770721953, v_peak=0.6375961097302175, a_peak=13.490940997014718, f_peak=np.float64(12.020455107213008), rms_deg=0.6490497960510233, x_end=0.002463961169050852)
+85 C 10 Result(ok=True, why='OK', t_catch=1.9619999999998166, x_peak=0.08239292050711967, v_peak=0.6616514693435255, a_peak=13.705290009285871, f_peak=np.float64(12.111240991614109), rms_deg=0.6332569142521327, x_end=0.0013848346558931952)
+85 C 20 Result(ok=True, why='OK', t_catch=1.4699999999998707, x_peak=0.08989141029363387, v_peak=0.7003345543970608, a_peak=14.074733475214, f_peak=np.float64(12.538792868054314), rms_deg=0.6117037439376799, x_end=0.0024118879337417507)
+85 C 24 Result(ok=True, why='OK', t_catch=2.1159999999998, x_peak=0.09395962986301165, v_peak=0.7012194653167996, a_peak=14.151741391309415, f_peak=np.float64(12.698903922690304), rms_deg=0.6037994807103414, x_end=-0.002218624639913433)
+100 0.17695944444444445
+100 B 6 Result(ok=True, why='OK', t_catch=1.893999999999824, x_peak=0.0837736534344694, v_peak=0.6396140361480858, a_peak=13.530344018968073, f_peak=np.float64(12.108350594104323), rms_deg=0.9894038536976436, x_end=-0.008966419315474618)
+100 B 10 Result(ok=True, why='OK', t_catch=1.9799999999998146, x_peak=0.08311078804698807, v_peak=0.66369372018034, a_peak=13.72512909560588, f_peak=np.float64(12.248431528726991), rms_deg=0.9971020968664402, x_end=0.0002933318378673409)
+100 B 20 Result(ok=False, why='停车预测会冲过 145', t_catch=1.4699999999998707, x_peak=0.12068839122044303, v_peak=0.7011266755066293, a_peak=15.0, f_peak=np.float64(12.792627055160132), rms_deg=nan, x_end=0.12068839122044303)
+100 B 24 Result(ok=False, why='停车预测会冲过 145', t_catch=2.1119999999998003, x_peak=0.12071598498985646, v_peak=0.700331949242411, a_peak=15.0, f_peak=np.float64(12.877144368666524), rms_deg=nan, x_end=-0.12071598498985646)
+100 C 6 Result(ok=True, why='OK', t_catch=1.893999999999824, x_peak=0.07928877207574872, v_peak=0.6396140361480858, a_peak=13.530344018968073, f_peak=np.float64(12.108350594104323), rms_deg=0.41920265670140155, x_end=-0.0006545350112233829)
+100 C 10 Result(ok=True, why='OK', t_catch=1.9799999999998146, x_peak=0.08311078804698807, v_peak=0.66369372018034, a_peak=13.72512909560588, f_peak=np.float64(12.248431528726991), rms_deg=0.4626944251376087, x_end=0.0015417397004595659)
+100 C 20 Result(ok=True, why='OK', t_catch=1.4699999999998707, x_peak=0.08989141029363387, v_peak=0.7000734868321027, a_peak=14.080684337500593, f_peak=np.float64(12.6882033764758), rms_deg=0.46159248841812517, x_end=0.00172533587592491)
+100 C 24 Result(ok=True, why='OK', t_catch=2.1119999999998003, x_peak=0.09192352588227456, v_peak=0.700331949242411, a_peak=15.0, f_peak=np.float64(12.871220392940133), rms_deg=0.4295737908872904, x_end=-0.0009426075804619932)
