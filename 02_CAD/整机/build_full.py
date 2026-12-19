@@ -108,10 +108,12 @@ def build():
     add("惰轮座", R.idler_seat(), "fixed", "resin")
     add("缓冲座+X", R.damper_seat(+1), "fixed", "resin")
     add("缓冲座-X", R.damper_seat(-1), "fixed", "resin")
-    # 顶杆按“压到和墙面齐”画（stroke = DAMP_PROUD）：顶杆会被撞击钉压进去，按伸出画会在接触点以外算出假干涉。
+    # 顶杆按压到底画：顶杆会被撞击钉压进去，按伸出画会在接触点以外算出假干涉。
     # 顶杆和撞击钉的真实接触（每个 x 按实际压缩量）在 rail_v1.check 里核对。
-    add("缓冲器+X", R.damper(+1, R.DAMP_PROUD), "fixed", "steel")
-    add("缓冲器-X", R.damper(-1, R.DAMP_PROUD), "fixed", "steel")
+    # 第 4 轮：按用到的最大行程 DAMP_USE 5.8 画（顶杆端面缩进墙面 1.65，撞击钉头进墙上 Ø7 沉孔）。按 DAMP_PROUD 画时
+    # 顶杆端面和墙面齐，x = ±160 后伸臂端面贴墙就会算出和顶杆 0 间隙的假干涉。
+    add("缓冲器+X", R.damper(+1, R.DAMP_USE), "fixed", "steel")
+    add("缓冲器-X", R.damper(-1, R.DAMP_USE), "fixed", "steel")
     add("驱动座扳手通道", R.drive_seat_tool_paths(), "tool", "tool")
     add("急停蘑菇头", R.estop_head(), "fixed", "steel")
     for k, v in R.fasteners_static().items():
@@ -196,10 +198,20 @@ def sweep(M):
     # 12-19 第 2 轮评审：原来只扫到 ±156。现在含开关动作区、缓冲器接触（154.2）和硬止挡前 0.1 mm（159.9）。
     # 第 3 轮评审 P1-08：两端闭区间，含硬止挡 ±160（撞击钉 ↔ 缓冲器 / 墙在 MATED 里，其余照查）
     xs = list(range(-155, 156, 10)) + [s * v for s in (1, -1) for v in (148, 150, 152, 154.2, 156, 158, 159.9, 160)]
+    # 第 4 轮：x = ±160 时后伸臂端面贴在缓冲座墙面上 = 设计的硬止挡接触（间隙 0）。只在这两个点、只对这一对零件
+    # 改成“精确重叠体积 ≤ 0.5 mm³”判定，其余零件照常按最小间隙查。
+    wall = {160: "缓冲座+X", -160: "缓冲座-X"}
     for x in xs:
         T = trimesh.transformations.translation_matrix([x, 0, 0])
         for n in groups["cart"]:  # 小车货物 ↔ 固定件
-            d, other = fixed_for[n].min_distance_single(M[n], transform=T, return_name=True)
+            m_ = fixed_for[n]
+            if x in wall and n == "滑块转接板":
+                m_ = mgr([o for o in groups["fixed"] if o != wall[x]], n)
+                # FCL 的网格穿透深度对非凸件不可靠，用 OCC 精确求交体积（贴合 = 0，> 0.5 mm³ 算干涉，和静态检查同一标准）
+                v = PARTS[n]["shape"].val().translate(cq.Vector(x, 0, 0)).intersect(PARTS[wall[x]]["shape"].val()).Volume()
+                ok = math.isfinite(v) and v <= 0.5
+                note(n, wall[x] + "（贴墙）", 99.0 if ok else -1.0, f"x={x}, 重叠 {v:.3f} mm³")
+            d, other = m_.min_distance_single(M[n], transform=T, return_name=True)
             note(n, other, d, f"x={x}")
         cart_t = {o: T for o in groups["cart"]}
         for n in groups["rot"]:
@@ -340,7 +352,7 @@ def report(best, static=None):
     txt = ["# 整机干涉检查（真实几何，自动生成）", "",
            "由 `build_full.py` 生成：V4 外观件 + 电子舱 + 导轨打印件都用真实模型（不是包络），外购件（电机、轴承、导轨、滑块、"
            "F 夹（按开口 160、喉深 70、导杆 20 × 8 的最坏情况画）、V4 板元件、开关滚轮、RB0806 缓冲器）是按尺寸画的近似外形。"
-           "小车 x = −155…+155 每 10 mm，外加 ±148 / 150 / 152 / 154.2 / 156 / 158 / 159.9（开关动作区、缓冲器接触、硬止挡前 0.1 mm），"
+           "小车 x = −155…+155 每 10 mm，外加 ±148 / 150 / 152 / 154.2 / 156 / 158 / 159.9 / 160（开关动作区、缓冲器接触、硬止挡前 0.1 mm 和贴墙），"
            "每个位置摆转一整圈（每 10°）。滚轮压凸轮、撞击钉压缓冲器是设计接触，按几何规则在 rail_v1.py 里核对"
            f"（{RAIL_TXT}）。本来就贴在一起的配合面（轴在轴承里、零件坐在型材上……）不算。", "",
            f"**结果：运动扫描 {'有 %d 处干涉' % len(bad) if bad else '没有干涉'}；静态检查 "

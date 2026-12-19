@@ -34,7 +34,7 @@
 | `pio_build.txt` | `cd 04_Firmware && pio run -e momentum` | SUCCESS |
 | `rail_check.txt` / `rail_check.json` | `cd 02_CAD/rail && python3 rail_v1.py` | 干涉 0 处（97 个位置），含工具路径；凸轮平台 12.50 |
 | `build_full_static.txt` | `cd 02_CAD/整机 && python3 build_full.py --static-only` | 静态 0 冲突、0 缺项 |
-| `build_full_sweep.txt` | `cd 02_CAD/整机 && python3 build_full.py` | 见文件（全行程 × 摆整圈） |
+| `build_full_sweep.txt` | `cd 02_CAD/整机 && python3 build_full.py` | 运动扫描 0 干涉、静态 0 问题（全行程含 ±160 贴墙点 × 摆整圈；贴墙点后伸臂 ↔ 墙按 OCC 精确求交 0.0 mm³ 判定）。最小间隙：转接板 ↔ 缓冲座 0.1 mm（x = 159.9，硬止挡前 0.1，正常）、摆臂 ↔ 轴承 0.5 mm、电子舱底壳 ↔ 缓冲器 0.5 mm |
 | `gain_radius.txt` | `cd 01_Docs/calc && python3 ../reviews/r4/gain_radius_check.py` | Ø85 B .989637 / C .978746；Ø100 B .988604 / C .977231（0–24 ms 最坏）|
 
 ## 3. 下一轮（第 5 轮）已知要做
