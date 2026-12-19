@@ -50,6 +50,7 @@ jobs:
               python -m pip install 'cadquery==2.8.0' 'trimesh>=4.5,<5' 'python-fcl>=0.7,<0.8' 'ezdxf>=1.3,<2'
               ;;
           esac
+          if [[ "$CHECK" == geometry ]]; then python -m pip install lxml networkx; fi
           python -m pip freeze > review-output/environment.txt
       - name: Check current PR head
         shell: bash
@@ -69,6 +70,13 @@ jobs:
               ;;
             *) python tools/engineering/review.py "$CHECK" 2>&1 | tee review-output/check.txt ;;
           esac
+      - name: Verify travel package and mounting envelopes
+        if: matrix.check == 'geometry'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python tools/print_package/travel.py | tee review-output/travel.txt
+          cat review-output/travel.txt >> "$GITHUB_STEP_SUMMARY"
       - name: Retain logs and reports
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
