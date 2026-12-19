@@ -36,12 +36,13 @@ M_PEND = D.m_rot
 # 导轨 / 步进电机参数（Rail_Interface.md）
 TS = 0.002            # 控制周期 500 Hz
 A_MAX = 15.0          # m/s²，步进加速度上限（固件里也设这个）
-V_MAX = 1.0           # m/s
-X_SOFT = 0.140        # m，软件限位
-X_HARD = 0.155        # m，硬限位开关
+V_MAX = 0.7           # m/s（12-19 第 2 轮：1.0 → 0.7，起摆最高约 0.55 m/s；滑行撞端头的能量减半）
+X_SOFT = 0.140        # m，软件限位（固件 cartSoft）
+X_STOP = 0.145        # m，停车预测目标（固件 cartStop，另留 cartMargin 2 mm）
+X_HARD = 0.150        # m，限位开关标称动作点（150 ± 2）
 M_CART = 0.75         # kg，小车段 + 电子舱 + V4 + 转接板 + 滑块 + 轴承座 + 拖链一半（摆另算）；12-16 按 Design_Review 的重量清单从 0.60 改成 0.75
 PULLEY_R = 20 * 2e-3 / (2 * math.pi)  # GT2 20 齿节圆半径 6.37 mm
-U_WHEEL = 6.0         # V，飞轮电压上限（同项目一）
+U_WHEEL = 12.0        # V，飞轮电压上限（固件 Limits::wheelVolt；12-19 第 2 轮评审：原来还按 6 V 算）
 
 
 def lin(mode: str):
@@ -91,9 +92,13 @@ def dlqr(Ad, Bd, Q, R):
     return np.linalg.solve(R + Bd.T @ P @ Bd, Bd.T @ P @ Ad)
 
 
-LATENCY = 0.006       # s，小车加速度指令从算出来到电机真的执行的延时（FastAccelStepper 前瞻 4 ms + RMT 排队）
+LATENCY = 0.010       # s，小车加速度指令到电机真的执行的延时（固件 cartLatency：前瞻 4 ms + RMT 排队 + 一个周期 + 余量）
 RATE_ALPHA = 0.3      # 固件里 θ' 的一阶滤波系数（momentum_main.cpp kRateAlpha）
-ROBUST_DELAYS = (0, 2, 4, 6, 8)  # 控制周期数：增益要在 0–16 ms 小车延时内都稳定
+W_ALPHA = 0.01 / (0.01 + TS)  # 固件里飞轮速度的滤波：SimpleFOC LPF_velocity Tf = 10 ms，每 2 ms 更新 → ω̂ = (5ω̂ + ω)/6
+ROBUST_DELAYS = (0, 2, 4, 6, 8, 10, 12)  # 控制周期数：增益要在 0–24 ms 小车延时内都稳定（12-19 第 2 轮：原来 0–16）
+BRAKE = 15.0          # m/s²，固件 brakeAccel
+FW_GAINS = {}         # 固件里实际用的增益（flywheel_small_study 填；空 = 现算）
+MARGIN = 0.002        # m，固件 cartMargin
 
 
 def lqr_gains(mode: str):
@@ -109,27 +114,33 @@ def lqr_gains(mode: str):
 
 
 def delayed_radius(mode: str, K, n_delay: int) -> float:
-    """闭环离散系统的最大特征值模：小车指令延时 n_delay 个周期，θ' 按固件那样一阶滤波。
-    状态 = [对象状态, 上一拍 θ 测量, 滤波后的 θ', 延时队列]。< 1 才稳定。"""
+    """闭环离散系统的最大特征值模：小车指令延时 n_delay 个周期，θ' 按固件那样一阶滤波，
+    模式 C 的飞轮速度也按固件那样滤波（12-19 第 2 轮评审：原来没算这个滤波，C 在 24 ms 时模 1.0012）。
+    状态 = [对象状态, 上一拍 θ 测量, 滤波后的 θ', (滤波后的 ω), 延时队列]。< 1 才稳定。"""
     A, B = lin(mode)
     Ad, Bd = c2d(A, B, TS)
     n = Ad.shape[0]
-    N = n + 2 + n_delay
+    nw = 1 if mode == "C" else 0
+    N = n + 2 + nw + n_delay
 
     def step(xa):
         z = xa[:n].copy()
         z[1] = (1 - RATE_ALPHA) * xa[n + 1] + RATE_ALPHA * (z[0] - xa[n]) / TS
+        extra = []
+        if nw:
+            z[4] = W_ALPHA * xa[n + 2] + (1 - W_ALPHA) * xa[4]
+            extra = [z[4]]
         u = -K @ z
-        queue = list(xa[n + 2:]) + [u[0]]
+        queue = list(xa[n + 2 + nw:]) + [u[0]]
         u = u.copy()
         u[0] = queue.pop(0)
-        return np.r_[Ad @ xa[:n] + Bd @ u, z[0], z[1], queue]
+        return np.r_[Ad @ xa[:n] + Bd @ u, z[0], z[1], extra, queue]
 
     F = np.array([step(e) for e in np.eye(N)]).T
     return float(np.max(np.abs(np.linalg.eigvals(F))))
 
 
-def gains(mode: str):
+def gains(mode: str, start=None):
     """抗延时增益（12-19 外部评审 #13）：纯 LQR 增益在零延时下稳定，但小车只要晚 2 ms 执行，
     模式 B 就发散（最大特征值模 1.024）。这里从 LQR 出发，用 Nelder-Mead 直接最小化
     0–16 ms 延时下闭环最大特征值模的最坏值。需要 scipy。返回 (K, 最坏模)。"""
@@ -143,8 +154,9 @@ def gains(mode: str):
     def worst(k):
         return max(delayed_radius(mode, k.reshape(shape), d) for d in ROBUST_DELAYS)
 
-    r = minimize(worst, K0.ravel(), method="Nelder-Mead",
-                 options=dict(maxiter=6000, xatol=1e-3, fatol=1e-7, adaptive=True))
+    x0 = K0.ravel() if start is None else np.asarray(start, float).ravel()
+    r = minimize(worst, x0, method="Nelder-Mead",
+                 options=dict(maxiter=8000, xatol=1e-3, fatol=1e-7, adaptive=True))
     return r.x.reshape(shape), float(r.fun)
 
 
@@ -166,8 +178,9 @@ def simulate(mode: str, a_swing=6.0, start_deg=180.0, push_at=None, push_dps=0.0
     """trace: 传一个 list 进来，每个控制周期追加 (t, θ, x, 飞轮相对角速度)，给动画用。
     latency: 小车加速度指令的执行延时（秒，按控制周期取整）。"""
     if K is None:
-        K, _ = gains(mode)
+        K = FW_GAINS[mode] if mode in FW_GAINS else gains(mode)[0]
     queue = [0.0] * int(round(latency / TS))
+    wf = 0.0
     th, thd, x, xd, w = (start_deg * DEG - 1e-3), 0.0, 0.0, 0.0, 0.0
     phase = "pump" if abs(start_deg) > 25 else "balance"
     t, t_next, t_catch = 0.0, 0.0, (0.0 if phase == "balance" else None)
@@ -198,12 +211,21 @@ def simulate(mode: str, a_swing=6.0, start_deg=180.0, push_at=None, push_dps=0.0
                         pump = a_swing  # 从静止下垂时先推一下
                     u = pump - 40.0 * x - 10.0 * xd  # 让小车别跑远
                     U = 0.0
+            wf = W_ALPHA * wf + (1 - W_ALPHA) * w
             if phase == "balance":
-                s = [meas, rate, x, xd] + ([w] if mode == "C" else [])
+                s = [meas, rate, x, xd] + ([wf] if mode == "C" else [])
                 v = -K @ np.array(s)
                 u = float(v[0])
                 U = float(max(-U_WHEEL, min(U_WHEEL, v[1]))) if mode == "C" else 0.0
             u = max(-A_MAX, min(A_MAX, u))
+            # 固件的保护（MomentumCore supervise）：软限位、带排队加速度的停车预测
+            if abs(x) > X_SOFT + 0.002:
+                return Result(False, f"软限位 x={x*1000:.0f} mm", t_catch or -1, x_pk, v_pk, a_pk, f_pk, float("nan"), x)
+            qa = queue[-1] if queue else 0.0
+            vL = max(-V_MAX, min(V_MAX, xd + qa * LATENCY))
+            xL = x + 0.5 * (xd + vL) * LATENCY
+            if abs(xL + vL * abs(vL) / (2 * BRAKE)) > X_STOP - MARGIN:
+                return Result(False, f"停车预测会冲过 {X_STOP*1000:.0f}", t_catch or -1, x_pk, v_pk, a_pk, f_pk, float("nan"), x)
             queue.append(u)
             u = queue.pop(0)  # 电机执行的是 latency 之前算出来的指令
             t_next += TS
@@ -230,7 +252,7 @@ def simulate(mode: str, a_swing=6.0, start_deg=180.0, push_at=None, push_dps=0.0
         F = M_CART * ua + M_PEND * ua + ML * (thdd * math.cos(th) - thd ** 2 * math.sin(th))
         x_pk, v_pk, a_pk, f_pk = max(x_pk, abs(x)), max(v_pk, abs(xd)), max(a_pk, abs(ua)), max(f_pk, abs(F))
         if abs(x) > X_HARD:
-            return Result(False, f"撞硬限位 x={x*1000:.0f} mm", t_catch or -1, x_pk, v_pk, a_pk, f_pk, float("nan"), x)
+            return Result(False, f"压到限位开关 x={x*1000:.0f} mm", t_catch or -1, x_pk, v_pk, a_pk, f_pk, float("nan"), x)
         a_up = (th + math.pi) % (2 * math.pi) - math.pi
         if phase == "balance":
             if abs(a_up) > 30 * DEG:
@@ -245,17 +267,32 @@ def simulate(mode: str, a_swing=6.0, start_deg=180.0, push_at=None, push_dps=0.0
     return Result(True, "OK", t_catch, x_pk, v_pk, a_pk, f_pk, rms, x)
 
 
+def use_flywheel(diam=85):
+    """把摆参数换成实际要做的飞轮（默认 Ø85，flywheel_small_study.design）。"""
+    global MGL, JP, IW, ML, M_PEND
+    import flywheel_small_study as fs
+    d, _, _ = fs.design(diam)
+    MGL, JP, IW, ML, M_PEND = d.mgl, d.J_p, d.I_w, d.sum_ml, d.m_rot
+    return d
+
+
 def main():
-    out = ["# 导轨小车仿真结果（cart_sim.py 生成）", ""]
-    out.append(f"摆参数取 pendulum_sizing.V3：mgl = {MGL:.3f} N·m，J_p = {JP*1e3:.2f}e-3 kg·m²，"
-               f"Σml = {ML*1e3:.1f} g·m，不稳定极点 {D.p:.1f} rad/s，摆质量 {M_PEND*1e3:.0f} g。"
+    d85 = use_flywheel(85)
+    import numpy as np  # noqa: F811
+    FW_GAINS["B"] = np.array([[-44.64, -4.686, -37.18, -17.29]])  # = MomentumCore.h
+    FW_GAINS["C"] = np.array([[-34.93, -5.547, 29.48, -24.30, -0.1608], [-84.35, -8.762, -160.9, -56.01, -0.2007]])
+    out = ["# 导轨小车仿真结果（cart_sim.py 生成，Ø85 飞轮）", ""]
+    out.append(f"摆参数取 Ø85 飞轮（flywheel_small_study.design(85)）：mgl = {MGL:.3f} N·m，J_p = {JP*1e3:.2f}e-3 kg·m²，"
+               f"Σml = {ML*1e3:.1f} g·m，不稳定极点 {math.sqrt(MGL / JP):.1f} rad/s，摆质量 {M_PEND*1e3:.0f} g。"
                f"小车运动部分按 {M_CART*1e3:.0f} g；控制 {1/TS:.0f} Hz；步进加速度上限 {A_MAX} m/s²、速度上限 {V_MAX} m/s；"
-               f"软件限位 ±{X_SOFT*1e3:.0f} mm，硬限位 ±{X_HARD*1e3:.0f} mm；转轴摩擦 {TAU_F*1e3} mN·m；AS5600 量化。")
+               f"软件限位 ±{X_SOFT*1e3:.0f} mm，停车预测目标 ±{(X_STOP-MARGIN)*1e3:.0f} mm（延时 {LATENCY*1e3:.0f} ms、刹车 {BRAKE} m/s²），限位开关 ±{X_HARD*1e3:.0f} mm；飞轮 ≤ {U_WHEEL} V；转轴摩擦 {TAU_F*1e3} mN·m；AS5600 量化。")
     out.append("")
     for m in ("B", "C"):
         K, r = gains(m)
         names = ["θ (rad)", "θ' (rad/s)", "x (m)", "x' (m/s)", "ω (rad/s)"][: K.shape[1]]
-        out.append(f"**模式 {m} 的 LQR 增益**（u = −K·s，闭环离散极点最大模 {r:.3f}）：")
+        rs = [delayed_radius(m, K, n) for n in range(0, 16)]
+        out.append(f"**模式 {m} 的抗延时增益**（u = −K·s；含 θ' 滤波{'和飞轮速度滤波' if m == 'C' else ''}，0–24 ms 延时最坏模 {r:.4f}；"
+                   f"0/12/24/30 ms：{rs[0]:.4f} / {rs[6]:.4f} / {rs[12]:.4f} / {rs[15]:.4f}）：")
         out.append("")
         out.append("| 输入 | " + " | ".join(names) + " |")
         out.append("|---" * (len(names) + 1) + "|")

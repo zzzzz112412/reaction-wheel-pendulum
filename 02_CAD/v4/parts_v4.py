@@ -154,7 +154,7 @@ def tri_band_on_side(xface, s_ref, y_lo, y_hi, z_lo, z_hi, depth=1.0, wall_min=1
     return cut, n_ok, n_all
 
 
-def seat_v4(boreD, marks):
+def seat_v4(boreD, marks, ribs=False):
     ref = V3.seat_v3(boreD, marks)
     cuts = []
     info = []
@@ -169,7 +169,7 @@ def seat_v4(boreD, marks):
         for c in cuts:
             s = s.cut(c)
         return s
-    s = V3.seat_v3(boreD, marks, extra=extra)
+    s = V3.seat_v3(boreD, marks, extra=extra, ribs=ribs)
     return s, info
 
 

@@ -14,12 +14,26 @@ static const double A_MOT = 0.0115749, KT = 0.0954930, TAU_F = 1.5e-3;
 // Stepper latency: the cart executes the acceleration computed this many control periods earlier
 // (FastAccelStepper forward planning 4 ms + RMT queue). 12-19 external review #13.
 static int gLatencySteps = 3;
+// Wheel speed as the firmware sees it: SimpleFOC LPF_velocity Tf = 10 ms updated every 2 ms
+// (alpha = Tf / (Tf + Ts) = 5/6). 12-19 second review: the old test read the true wheel speed.
+static const double W_ALPHA = 0.01 / (0.01 + 0.002);
 static double gTailAccelMax = 0;  // max |cart accel| actually executed in the last second of sim()
 static const double TS = 0.002, DT = 2e-4, Q = 0.087890625 * M_PI / 180.0;
 
 struct Plant {
   double th, thd = 0, w = 0, x = 0, xd = 0;
 };
+
+// Bring a fresh controller to "homed, cable confirmed straight" the way the firmware does.
+static void prepare(Controller& c, Measurement z) {
+  const char* why;
+  z.theta = M_PI; z.thetaDot = 0;
+  c.confirmUnwound(z, &why);
+  if (z.cartPresent) {
+    c.request(Request::HOME_START, z, &why);
+    c.request(Request::HOME_DONE, z, &why);
+  }
+}
 
 struct Run {
   bool balanced = false;
@@ -30,8 +44,10 @@ struct Run {
 static Run sim(Controller& c, Mode m, double th0, Request req, bool cart, double tEnd, double pushAt = -1, double pushDps = 0) {
   Plant p{th0};
   Measurement z;
-  z.zeroValid = true; z.focReady = true; z.cartPresent = cart; z.homed = cart; z.limitOk = true;
+  z.zeroValid = true; z.focReady = true; z.cartPresent = cart;
   z.pivotOk = true; z.wheelOk = true;
+  prepare(c, z);
+  double wf = 0;
   auto measure = [&](double prev, double& rate) {
     double meas = std::round(std::remainder(p.th, 2 * M_PI) / Q) * Q;
     double raw = (meas - prev) / TS;
@@ -59,7 +75,8 @@ static Run sim(Controller& c, Mode m, double th0, Request req, bool cart, double
     if (t >= tn - 1e-12) {
       double meas = measure(prev, rate);
       prev = meas;
-      z.theta = meas; z.thetaDot = rate; z.x = p.x; z.xDot = p.xd; z.omega = p.w;
+      wf = W_ALPHA * wf + (1 - W_ALPHA) * p.w;
+      z.theta = meas; z.pivotRaw = meas; z.thetaDot = rate; z.x = p.x; z.xDot = p.xd; z.omega = wf;
       State before = c.state();
       cmd = c.step(z);
       if (before == State::SWINGUP && c.state() == State::BALANCE) r.tCatch = t;
@@ -130,10 +147,11 @@ static AutoRun simAuto(Mode m, double offDeg, bool cart, double tEnd, bool focRe
   AutoStart a;
   Plant p{M_PI + offDeg * M_PI / 180};
   Measurement z;
-  z.zeroValid = true; z.focReady = focReady; z.cartPresent = cart; z.homed = homed; z.limitOk = true;
+  z.zeroValid = true; z.focReady = focReady; z.cartPresent = cart;
   z.pivotOk = true; z.wheelOk = true;
   const char* why;
-  { Measurement hang = z; hang.theta = M_PI; c.setMode(m, hang, &why); }
+  { Measurement hang = z; hang.theta = M_PI; c.setMode(m, hang, &why); c.confirmUnwound(hang, &why);
+    if (homed) { c.request(Request::HOME_START, hang, &why); c.request(Request::HOME_DONE, hang, &why); } }
   a.go();
   AutoRun r;
   Command cmd;
@@ -147,17 +165,17 @@ static AutoRun simAuto(Mode m, double offDeg, bool cart, double tEnd, bool focRe
       if (raw < -M_PI / TS) raw += 2 * M_PI / TS;
       rate += 0.3 * (raw - rate);
       prev = meas;
-      z.theta = meas; z.thetaDot = rate; z.x = p.x; z.xDot = p.xd; z.omega = p.w;
+      z.theta = meas; z.pivotRaw = meas; z.thetaDot = rate; z.x = p.x; z.xDot = p.xd; z.omega = p.w;
       if (homeTicks >= 0 && --homeTicks < 0) {  // pretend homing took 1 s and left x = 0
-        z.homed = true; p.x = 0; p.xd = 0;
+        p.x = 0; p.xd = 0;
         c.request(Request::HOME_DONE, z, &why);
       }
       State before = c.state();
       AutoAction act = a.update(c, z, TS);
       if (act == AutoAction::DO_INIT) { z.focReady = true; ++r.inits; }
       if (act == AutoAction::DO_HOME) { homeTicks = 500; ++r.homes; }
-      cmd = (c.state() == State::HOMING) ? Command() : c.step(z);
-      if (before == State::DAMPING && c.state() == State::SAFE) r.tDampDone = t;
+      cmd = c.step(z);
+      if (before == State::DAMPING && (c.state() == State::SAFE || c.state() == State::READY)) r.tDampDone = t;
       if (act == AutoAction::STARTED) r.tSwing = t;
       if (before == State::SWINGUP && c.state() == State::BALANCE) r.tBalance = t;
       tn += TS;
@@ -200,32 +218,57 @@ int main() {
     std::printf("  A ARM at 3 deg + 40 deg/s push: end %s, |x|max %.1f mm, rms %.2f deg\n", stateName(r.end), r.xMax * 1e3, r.thRms);
     check(r.balanced && r.xMax < 0.002, "mode A balances on the rail with the cart held");
   }
-  {  // arm cable wind-up counter (12-19 external review #4)
+  {  // arm cable wind-up counter (12-19 second review: raw angle, unknown after power-up / gaps, person confirms)
     Controller c;
     Measurement m;
-    m.zeroValid = true; m.focReady = true; m.cartPresent = false; m.pivotOk = true; m.wheelOk = true; m.limitOk = true;
-    m.theta = M_PI; m.thetaDot = 0;
+    m.zeroValid = true; m.focReady = true; m.cartPresent = false; m.pivotOk = true; m.wheelOk = true;
+    m.theta = M_PI; m.pivotRaw = 1.0f; m.thetaDot = 0;
     const char* why;
     c.setMode(Mode::A_WHEEL, m, &why);
-    // turn the arm 1.2 times by hand while idle: counted, still allowed to start (limit 1.5 - 0.5 = 1.0? no: refused)
-    double th = M_PI;
-    for (int i = 0; i < 1200; ++i) { th += 2 * M_PI * 1.2 / 1200; m.theta = std::remainder(th, 2 * M_PI); c.step(m); }
+    c.step(m);
+    const bool unknownRefused = !c.request(Request::SWING, m, &why);
+    std::printf("  power-up: turns known %d, SWING %s (%s)\n", c.turnsKnown(), unknownRefused ? "refused" : "accepted", why);
+    check(!c.turnsKnown() && unknownRefused, "after power-up the turn count is unknown and starts are refused");
+    m.theta = M_PI + 1.5; m.thetaDot = 0;
+    check(!c.confirmUnwound(m, &why), "UNWOUND refused with the arm out at 86 deg");
+    m.theta = M_PI + 0.6;
+    check(c.confirmUnwound(m, &why) && c.turnsKnown(), "UNWOUND (or the GO gesture) with the arm held 34 deg out is accepted");
+    // turn the arm 1.2 times by hand while idle: counted, start refused
+    double raw = 1.0, th = M_PI;
+    auto turn = [&](double turns, int n, double rate) {
+      for (int i = 0; i < n; ++i) {
+        raw += 2 * M_PI * turns / n; th += 2 * M_PI * turns / n;
+        m.pivotRaw = std::remainder(raw, 2 * M_PI); m.theta = std::remainder(th, 2 * M_PI); m.thetaDot = rate; c.step(m);
+      }
+    };
+    turn(1.2, 1200, 0);
     m.theta = M_PI; m.thetaDot = 0;
     const bool refused = !c.request(Request::SWING, m, &why);
     std::printf("  wound 1.2 turns: turns %.2f, SWING %s (%s)\n", c.turns(), refused ? "refused" : "accepted", why);
-    for (int i = 0; i < 1200; ++i) { th -= 2 * M_PI * 1.2 / 1200; m.theta = std::remainder(th, 2 * M_PI); c.step(m); }
+    turn(-1.2, 1200, 0);
     m.theta = M_PI;
     const bool ok = c.request(Request::SWING, m, &why);
     std::printf("  unwound by hand: turns %.2f, SWING %s\n", c.turns(), ok ? "accepted" : why);
     check(refused && ok && std::fabs(c.turns()) < 0.01, "arm turn counter blocks starts when wound and follows hand unwinding");
-    // while running (damping a spinning arm): past 1.5 turns -> fault, not retryable, CLEAR refused until unwound
     c.request(Request::STOP, m, &why);
-    m.thetaDot = 0;
+    // ZERO / SIGNP change theta, not the raw angle: no phantom turn
+    m.theta = std::remainder(m.theta + 2.5, 2 * M_PI); c.step(m); m.theta = -m.theta; c.step(m);
+    check(std::fabs(c.turns()) < 0.01, "a new ZERO / SIGNP does not add a phantom turn (counter on the raw angle)");
+    // a 0.2 s reading gap: count unknown
+    m.pivotOk = false;
+    for (int i = 0; i < 100; ++i) c.step(m);
+    m.pivotOk = true; c.step(m);
+    check(!c.turnsKnown(), "a 0.2 s pivot reading gap makes the turn count unknown");
+    m.theta = M_PI; m.thetaDot = 0; c.confirmUnwound(m, &why);
+    // while running (damping a spinning arm): past 1.5 turns -> fault, not retryable, CLEAR refused until unwound
     const bool damping = c.request(Request::DAMP, m, &why);
     std::printf("  DAMP %s\n", damping ? "started" : why);
-    for (int i = 0; i < 2000 && c.state() != State::FAULT; ++i) { th += 2 * M_PI * 2.0 / 2000; m.theta = std::remainder(th, 2 * M_PI); m.thetaDot = 6; c.step(m); }
+    for (int i = 0; i < 2000 && c.state() != State::FAULT; ++i) {
+      raw += 2 * M_PI * 2.0 / 2000; th += 2 * M_PI * 2.0 / 2000;
+      m.pivotRaw = std::remainder(raw, 2 * M_PI); m.theta = std::remainder(th, 2 * M_PI); m.thetaDot = 6; c.step(m);
+    }
     const bool clr = c.request(Request::CLEAR, m, &why);
-    std::printf("  spun while running: state %s, fault %s, turns %.2f, CLEAR %s\n", stateName(c.state()), c.fault(), c.turns(), clr ? "accepted" : "refused");
+    std::printf("  spun while running: state %s, fault %s, turns %.2f, CLEAR %s (%s)\n", stateName(c.state()), c.fault(), c.turns(), clr ? "accepted" : "refused", why);
     check(c.state() == State::FAULT && !faultIsRetryable(c.fault()) && !clr, "winding past 1.5 turns faults and CLEAR waits for unwinding");
   }
   {  // delay robustness (12-19 external review #13): 12 ms of stepper latency, B must stay calm
@@ -241,6 +284,12 @@ int main() {
     std::printf("  (old LQR gains, same latency: last-second |u|max %.1f m/s^2)\n", gTailAccelMax);
     check(gTailAccelMax > 10.0, "old LQR gains chatter at the accel limit with latency (model sanity)");
     (void)ro;
+    // 20 ms latency with the firmware's wheel-speed filter (12-19 second review: mode C was at the edge)
+    gLatencySteps = 10;
+    Controller cc;
+    Run rc = sim(cc, Mode::C_BOTH, 2 * M_PI / 180, Request::ARM, true, 6.0, 1.0, 40);
+    std::printf("  C with 20 ms latency + 10 ms wheel filter: end %s, rms %.2f deg, last-second |u|max %.1f m/s^2\n", stateName(rc.end), rc.thRms, gTailAccelMax);
+    check(rc.balanced && gTailAccelMax < 5.0, "mode C balances with 20 ms stepper latency and the wheel-speed filter");
     gLatencySteps = 3;
   }
   {
@@ -252,37 +301,49 @@ int main() {
   {
     Controller c;
     Measurement z;
-    z.zeroValid = z.pivotOk = z.focReady = z.homed = true; z.cartPresent = false;
+    z.zeroValid = z.pivotOk = z.focReady = z.wheelOk = true; z.cartPresent = false;
     z.theta = M_PI;
     const char* why;
+    c.confirmUnwound(z, &why);
     check(!c.setMode(Mode::B_CART, z, &why), "B refused without rail");
     z.cartPresent = true;
     z.theta = 1.0; z.thetaDot = 2.0;
     check(!c.setMode(Mode::C_BOTH, z, &why), "mode change refused while swinging");
     z.theta = M_PI; z.thetaDot = 0;
     check(c.setMode(Mode::B_CART, z, &why), "mode change allowed when hanging still");
-    z.homed = false;
     check(!c.request(Request::SWING, z, &why), "B swing refused before HOME");
-    z.homed = true;
-    check(c.request(Request::SWING, z, &why), "B swing accepted after HOME");
-    z.limitOk = false;
+    c.request(Request::HOME_START, z, &why); c.request(Request::HOME_DONE, z, &why);
+    check(c.homed() && c.request(Request::SWING, z, &why), "B swing accepted after HOME");
+    z.minusOk = false;
     c.step(z);
-    check(c.state() == State::FAULT, "open limit switch trips a fault");
+    check(c.state() == State::FAULT && !c.homed(), "open -X switch trips a fault and invalidates HOME");
     check(!c.setMode(Mode::A_WHEEL, z, &why), "mode change refused in FAULT");
-    c.request(Request::CLEAR, z, &why);
-    z.limitOk = true;
-    check(c.request(Request::SWING, z, &why), "swing accepted again after CLEAR");
-    z.x = 0.125; z.xDot = 1.0;  // inside the soft limit but needs 33 mm to stop
+    check(!c.request(Request::CLEAR, z, &why), "CLEAR refused while the switch is still open");
+    z.minusOk = true;
+    check(c.request(Request::CLEAR, z, &why), "CLEAR accepted once it is closed");
+    check(!c.request(Request::SWING, z, &why), "swing refused after the limit trip until HOME again");
+    c.request(Request::HOME_START, z, &why); c.request(Request::HOME_DONE, z, &why);
+    check(c.request(Request::SWING, z, &why), "swing accepted after HOME again");
+    // brake prediction: cartLatency 10 ms, brake 15 m/s^2, stop target 145 - 2 mm margin
+    z.x = 0.121; z.xDot = 0.7;  // 121 + 7 + 16.3 = 144.3 > 143
     c.step(z);
     check(c.state() == State::FAULT && std::string(c.fault()) == "cart would overrun the end",
-          "fast cart near the end trips before the soft limit (braking distance)");
-    c.request(Request::CLEAR, z, &why);
-    z.x = 0.0; z.xDot = 0.0;
-    check(c.request(Request::SWING, z, &why), "swing accepted again");
-    z.x = 0.112; z.xDot = 1.0;  // 112 + 33.3 = 145.3 < 150 without latency, + 6 mm of queued steps = 151.3
-    c.step(z);
-    check(c.state() == State::FAULT && std::string(c.fault()) == "cart would overrun the end",
-          "brake prediction includes the step-queue latency");
+          "fast cart near the end trips before the soft limit (braking distance + latency)");
+    z.x = 0; z.xDot = 0; c.request(Request::CLEAR, z, &why);
+    c.request(Request::HOME_START, z, &why); c.request(Request::HOME_DONE, z, &why);
+    // queued acceleration (12-19 second review P1-07): same x, v; only the command already in the queue differs
+    auto queued = [&](float thetaSign) {
+      Controller k; Measurement q = z;
+      k.confirmUnwound(q, &why); k.setMode(Mode::B_CART, q, &why);
+      k.request(Request::HOME_START, q, &why); k.request(Request::HOME_DONE, q, &why);
+      q.theta = 0.0f; k.request(Request::ARM, q, &why);
+      q.theta = thetaSign * 0.3f; q.x = 0.0f; q.xDot = 0.0f; k.step(q);  // u = -kB0 * theta -> +-15 m/s^2 queued
+      q.x = 0.126f; q.xDot = 0.5f; k.step(q);
+      return k.state() == State::FAULT;
+    };
+    const bool outward = queued(+1.0f), inward = queued(-1.0f);
+    std::printf("  x 126 mm, 0.5 m/s: trips with +15 m/s^2 queued %d, with -15 queued %d\n", outward, inward);
+    check(outward && !inward, "brake prediction counts the acceleration already in the step queue");
     check(faultIsRetryable("fell over") && !faultIsRetryable("limit switch") && !faultIsRetryable("cart would overrun the end"),
           "only a fall may be cleared by a gesture / the demo loop");
   }
@@ -335,6 +396,146 @@ int main() {
     AutoRun r = simAuto(Mode::C_BOTH, 50, true, 20.0, true, true);
     std::printf("  C hands-free (already homed): damped %.2f s, balance %.2f s, end %s\n", r.tDampDone, r.tBalance, stateName(r.end));
     check(r.homes == 0 && r.tBalance > 0 && r.end == State::BALANCE, "mode C: no re-home when already homed");
+  }
+  {  // stop permit / +X switch in every state (12-19 second review P0-01)
+    Controller c;
+    Measurement z;
+    z.zeroValid = z.pivotOk = z.focReady = z.wheelOk = true; z.cartPresent = true; z.theta = M_PI;
+    const char* why;
+    c.confirmUnwound(z, &why);
+    c.request(Request::HOME_START, z, &why); c.request(Request::HOME_DONE, z, &why);
+    check(c.state() == State::READY, "READY after HOME");
+    z.plusOk = false;  // E-stop pressed with USB still powering the board
+    c.step(z);
+    check(c.state() == State::FAULT && c.permitLost() && !c.homed(), "E-stop while idle (READY): fault, queue dropped, HOME invalid");
+    check(!c.request(Request::CLEAR, z, &why), "CLEAR refused while the E-stop is pressed");
+    z.plusOk = true;
+    check(c.request(Request::CLEAR, z, &why) && c.state() == State::SAFE, "released + CLEAR -> SAFE (no automatic restart)");
+    check(!c.request(Request::JOG, z, &why), "JOG refused until HOME again");
+    // no rail (RAIL 0): the -X input is ignored, the E-stop permit is not
+    Controller a; Measurement y = z; y.cartPresent = false; y.minusOk = false;
+    a.confirmUnwound(y, &why); a.step(y);
+    check(a.state() == State::SAFE, "RAIL 0: -X input ignored");
+    y.plusOk = false; a.step(y);
+    check(a.state() == State::FAULT, "RAIL 0: the E-stop permit still trips");
+  }
+  {  // homing sequence (host-side stepper + pendulum)
+    struct Bench { double x = 0, v = 0, target = 0; enum { IDLE, MOVE, RUN } mode = IDLE; double speed = 0, accel = 0; int dir = 0; };
+    auto runHome = [&](double xStart, int dirSign, bool estopMidway, const char** failWhy) {
+      Controller c; Homing h; Bench b; Plant p{M_PI};
+      Measurement z; z.zeroValid = z.pivotOk = z.focReady = z.wheelOk = true; z.cartPresent = true;
+      const char* why;
+      b.x = xStart;
+      double prev = M_PI, rate = 0;
+      auto meas = [&]() {
+        double m = std::round(std::remainder(p.th, 2 * M_PI) / Q) * Q;
+        double raw = std::remainder(m - prev, 2 * M_PI) / TS; rate += 0.3 * (raw - rate); prev = m;
+        z.theta = m; z.pivotRaw = m; z.thetaDot = rate;
+        const double xs = b.x;                               // true position; switch trips at -150 / +150
+        z.minusOk = xs > -0.150; z.plusOk = xs < 0.150;
+        z.x = 0; z.xDot = 0;
+      };
+      meas();
+      c.confirmUnwound(z, &why);
+      if (!c.request(Request::HOME_START, z, &why) || !h.start(z, c.limits.hangRate, &why)) { *failWhy = why; return false; }
+      double offset = 0;  // controller position = b.x + offset (step counter)
+      bool rejected = false;
+      for (double t = 0; t < 30; t += TS) {
+        if (estopMidway && t > 1.0) z.plusOk = false;
+        Command cmd = c.step(z);
+        (void)cmd;
+        if (c.state() == State::FAULT) { *failWhy = c.fault(); return false; }
+        z.x = b.x + offset;
+        Homing::Op op = h.update(z, b.mode != Bench::IDLE, rejected, TS);
+        switch (op) {
+          case Homing::Op::DIR_TEST: b.mode = Bench::MOVE; b.target = b.x - dirSign * h.dirTestDist; b.speed = h.dirTestSpeed; b.accel = h.dirTestAccel; break;
+          case Homing::Op::SEEK: b.mode = Bench::RUN; b.dir = -dirSign; b.speed = h.seekSpeed; b.accel = h.seekAccel; break;
+          case Homing::Op::SET_CREEP: offset = -0.150 - b.x; b.v = 0; b.mode = Bench::RUN; b.dir = dirSign; b.speed = h.creepSpeed; break;
+          case Homing::Op::STOP: b.mode = Bench::IDLE; b.v = 0; break;
+          case Homing::Op::CENTRE: b.mode = Bench::MOVE; b.target = 0 - offset; b.speed = h.centreSpeed; b.accel = h.centreAccel; break;
+          case Homing::Op::DONE: c.request(Request::HOME_DONE, z, &why); *failWhy = "done"; return c.homed() && std::fabs(b.x + offset) < 1e-4;
+          case Homing::Op::FAIL: *failWhy = h.failReason(); return false;
+          default: break;
+        }
+        // bench stepper: trapezoid, 10 sub-steps; the pendulum sees the cart acceleration
+        for (int k = 0; k < 10; ++k) {
+          const double dt = TS / 10; double a = 0;
+          if (b.mode == Bench::RUN) {
+            double want = b.dir * b.speed; a = std::fabs(want - b.v) < b.accel * dt ? (want - b.v) / dt : (want > b.v ? b.accel : -b.accel);
+            if (b.dir * 1 == 0) a = 0;
+          } else if (b.mode == Bench::MOVE) {
+            double d = b.target - b.x; double stopD = b.v * b.v / (2 * b.accel);
+            if (std::fabs(d) < 2e-6 && std::fabs(b.v) < 0.01) { b.x = b.target; b.v = 0; b.mode = Bench::IDLE; }
+            else if (std::fabs(d) <= stopD + 1e-6 && d * b.v > 0) a = -b.v * b.v / (2 * std::fabs(d)) * (b.v > 0 ? 1 : -1);
+            else a = (d > 0 ? 1 : -1) * b.accel;
+            if (std::fabs(b.v + a * dt) > b.speed && a * b.v > 0) a = 0;
+          }
+          b.v += a * dt; b.x += b.v * dt;
+          Command u; u.cartEnable = true; u.cartAccel = a * dirSign;  // the pendulum feels the REAL motion
+          // (the plant's u is in +X; a reversed DIR means the real motion is mirrored)
+          Command real; real.cartEnable = true; real.cartAccel = a;
+          for (int j = 0; j < 1; ++j) {
+            const double dtP = dt;
+            double thdd = (MGL * std::sin(p.th) - ML * real.cartAccel * std::cos(p.th) - TAU_F * std::tanh(p.thd / 0.01)) / JP;
+            p.thd += thdd * dtP; p.th += p.thd * dtP;
+          }
+          (void)u;
+        }
+        meas();
+        z.x = b.x + offset;
+      }
+      *failWhy = "timeout"; return false;
+    };
+    const char* why = "";
+    bool ok = runHome(0.02, +1, false, &why);
+    std::printf("  HOME from x = +20 mm: %s (%s)\n", ok ? "done at 0" : "failed", why);
+    check(ok, "HOME: direction test, seek, back-off, centre, arrival checked");
+    ok = runHome(0.02, -1, false, &why);
+    std::printf("  HOME with DIR reversed: %s (%s)\n", ok ? "done" : "refused", why);
+    check(!ok && std::string(why).find("towards +X") != std::string::npos, "HOME stops after 4 mm when the cart moves the wrong way");
+    ok = runHome(0.02, +1, true, &why);
+    std::printf("  E-stop during the seek: %s (%s)\n", ok ? "done" : "stopped", why);
+    check(!ok && std::string(why).find("E-stop") != std::string::npos, "E-stop during HOME is never taken for the home switch");
+    ok = runHome(-0.151, +1, false, &why);
+    std::printf("  start on the -X switch: %s (%s)\n", ok ? "done" : "refused", why);
+    check(!ok, "HOME refused when the -X switch is already open");
+  }
+  {  // JOG, PULSE, loop-late, swing timeout, STOP disarms the demo loop
+    Controller c; Measurement z; const char* why;
+    z.zeroValid = z.pivotOk = z.focReady = z.wheelOk = true; z.cartPresent = true; z.theta = M_PI;
+    c.confirmUnwound(z, &why);
+    c.request(Request::HOME_START, z, &why); c.request(Request::HOME_DONE, z, &why);
+    check(c.request(Request::JOG, z, &why) && c.state() == State::JOGGING, "JOG is a state of its own (not READY, so nothing stops it)");
+    Command k = c.step(z);
+    check(c.state() == State::JOGGING && !k.cartEnable, "JOGGING survives a control step");
+    z.x = 0.15f; c.step(z);
+    check(c.state() == State::FAULT, "a jog past the soft limit trips");
+    z.x = 0; c.request(Request::CLEAR, z, &why);
+    c.setPulseVolt(2.0f);
+    check(c.request(Request::PULSE, z, &why) && c.state() == State::PULSE, "PULSE accepted when hanging still and idle");
+    int n = 0; float d = 0; bool got = false;
+    for (; n < 400 && !got; ++n) { Command q = c.step(z); if (n == 10) check(q.wheelEnable && q.wheelVolt == 2.0f, "PULSE drives the wheel"); got = c.takePulseResult(&d); }
+    check(got && n > 170 && n < 180 && c.state() == State::SAFE, "PULSE ends by itself after 0.35 s and reports");
+    z.theta = M_PI - 0.5f;
+    check(!c.request(Request::PULSE, z, &why), "PULSE refused while swinging");
+    z.theta = M_PI;
+    c.request(Request::SWING, z, &why);
+    z.dt = 0.012f; c.step(z);
+    check(c.state() == State::FAULT && std::string(c.fault()) == "control loop late", "a 12 ms control period while running trips");
+    z.dt = 0.002f; c.request(Request::CLEAR, z, &why);
+    c.request(Request::HOME_START, z, &why); c.request(Request::HOME_DONE, z, &why);
+    c.limits.swingTimeout = 1.0f;
+    c.request(Request::SWING, z, &why);
+    for (int i = 0; i < 600 && c.state() == State::SWINGUP; ++i) c.step(z);  // the hanging arm never gets up (no plant)
+    check(c.state() == State::FAULT && std::string(c.fault()) == "swing-up took too long", "swing-up has a time limit");
+    // demo loop: armed -> a fall restarts; STOP disarms -> it does not
+    AutoStart a; a.loop = true;
+    Controller f; Measurement y = z; f.confirmUnwound(y, &why);
+    f.request(Request::HOME_START, y, &why); f.request(Request::HOME_DONE, y, &why);
+    a.arm(); f.trip("fell over"); a.update(f, y, TS);
+    check(a.busy(), "demo loop restarts after a fall while armed");
+    a.disarm(); a.update(f, y, TS);
+    check(!a.busy() && !a.armed(), "STOP disarms: no restart after the fall");
   }
   std::printf(fails ? "\n%d FAILED\n" : "\nall passed\n", fails);
   return fails ? 1 : 0;

@@ -19,7 +19,9 @@ struct Snapshot {
   char state[10] = "SAFE";
   char fault[32] = "none";
   float thetaDeg = 0, rateDps = 0, xMm = 0, xDot = 0, omega = 0, volt = 0, accel = 0;
-  bool zeroOk = false, focOk = false, rail = false, homed = false, limitOk = true, gestures = true, loop = false;
+  bool zeroOk = false, focOk = false, rail = false, homed = false, minusOk = true, plusOk = true, gestures = true, loop = false;
+  bool turnsKnown = false, still = true;
+  float turns = 0;
 };
 
 // Console output that also goes to the phone (last ~1.5 kB).
@@ -37,5 +39,7 @@ void publish(const Snapshot& s);          // loop -> web (cheap, call at ~20 Hz)
 bool nextCommand(char* buf, size_t len);  // web -> loop, non-blocking
 const char* ssid();
 bool otaBusy();  // a Wi-Fi firmware upload is running: keep every output off
+void setOtaAllowed(bool ok);  // loop -> web: OTA uploads are only served while the machine is still
+bool takeStop();  // the phone's STOP button, outside the command queue (true once per press)
 
 }  // namespace web

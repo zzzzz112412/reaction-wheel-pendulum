@@ -8,10 +8,14 @@
 // This file is only the hardware glue: SimpleFOC wheel, two AS5600, TMC2209
 // step/dir through FastAccelStepper (RMT driver, so it does not fight SimpleFOC
 // for the MCPWM unit), limit switches, NVS settings and the serial console.
+//
+// 12-19 (second external review): the -X (home) switch and the +X switch / E-stop permit are now two inputs
+// (IO15 / IO4; the LED strip that used IO4 is dropped from the first build). Homing (with a direction test),
+// jogging and the wheel test pulse are controller states (lib/MomentumCore, host-tested); this file only
+// carries out the stepper operations they ask for.
 // Wiring: 01_Docs/Wiring_Guide.md and 01_Docs/Rail_Interface.md.
 #include <Arduino.h>
 #include <FastAccelStepper.h>
-#include <NeoPixelBus.h>
 #include <Preferences.h>
 #include <SimpleFOC.h>
 #include <Wire.h>
@@ -25,8 +29,10 @@ constexpr int kWheelSda = 19, kWheelScl = 18;  // Encoder_0: wheel AS5600
 constexpr int kPivotSda = 23, kPivotScl = 5;   // Encoder_1: pivot AS5600
 constexpr int kStep = 17;                      // expansion port 1, TX1
 constexpr int kDir = 16;                       // expansion port 1, RX1
-constexpr int kLimit = 15;                     // expansion port 2; two NC switches in series to GND
-constexpr int kLed = 4;                        // expansion port 2; WS2812B bar, DIN end at +X
+// Both inputs come from a PC817 whose LED is fed by 24 V through the switch (10 k): LOW = switch closed and
+// powered. Open switch, broken wire or no 24 V = HIGH (10 k pull-up to 3.3 V). Wiring_Guide.md section 4B.
+constexpr int kMinusSw = 15;                   // expansion port 2: -X (home) switch, fed from the unswitched 24 V
+constexpr int kPlusSw = 4;                     // expansion port 2: +X switch, fed from the E-stop-switched 24 V
 }  // namespace pins
 
 namespace hw {
@@ -37,21 +43,17 @@ constexpr float kWheelVoltageLimit = 12.0f;      // hard cap on the q-axis comma
 // supply (24 V -> 13.9 V linear q); the motor command is still capped at 12 V above.
 constexpr float kDriverPhaseLimit = 24.0f;
 constexpr uint8_t kStepPlanMs = 4;             // FastAccelStepper forward planning (default 20 ms); RMT in-flight is 1 ms
-constexpr uint32_t kHomeSeekMs = 15000;        // 0.31 m of travel at 30 mm/s = 10.3 s
-constexpr float kHomeBackoffMax = 0.015f;      // m: a switch that has not closed again after 15 mm is broken
-constexpr uint32_t kHomeStepMs = 8000;         // back-off and centring each
 constexpr float kAlignVoltage = 1.5f;
 constexpr int kPolePairs = 7;
 constexpr uint8_t kAs5600 = 0x36;
 constexpr float kStepsPerMeter = 200.0f * 8.0f / 0.040f;  // 1/8 microstep, GT2 20T = 40 mm/rev
-constexpr float kHardLimit = 0.150f;           // nominal switch trip point (150 +- 3 mm, cam on the rail end), m from centre
+constexpr float kHardLimit = 0.150f;           // nominal switch trip point (150 +- 2 mm, cam on the rail end), m from centre
+constexpr uint8_t kDebounce = 2;               // consecutive open reads (2 ms apart) before an input counts as open
+constexpr float kStillOmega = 3.0f;            // rad/s: wheel counts as stopped below this
 constexpr uint32_t kControlUs = 2000;          // 500 Hz
 constexpr uint32_t kTelemetryMs = 50;
 constexpr float kRateAlpha = 0.3f;
 constexpr uint32_t kI2cHz = 400000;            // AS5600 does 1 MHz; drop to 100000 if the 50 cm wheel lead errors
-constexpr int kLedCount = 5;
-constexpr uint8_t kLedMax = 70;                // of 255: keeps 5 LEDs well under the 3.3 V regulator budget
-constexpr uint32_t kLedMs = 33;                // 30 fps
 }  // namespace hw
 
 TwoWire wheelBus(0);
@@ -62,14 +64,13 @@ BLDCDriver3PWM wheelDriver(pins::kWheelPwmA, pins::kWheelPwmB, pins::kWheelPwmC,
 FastAccelStepperEngine engine;
 FastAccelStepper* cart = nullptr;
 Preferences prefs;
-// I2S1 + DMA: does not block the CPU and does not touch the RMT (stepper) or MCPWM (wheel).
-NeoPixelBus<NeoGrbFeature, NeoEsp32I2s1Ws2812xMethod> strip(hw::kLedCount, pins::kLed);
 
 mc::Controller ctl;
 mc::Measurement z;
 mc::Command cmd;
 mc::GestureUi ui;
 mc::AutoStart autoStart;
+mc::Homing homing;
 
 struct Settings {
   float pivotZeroDeg = 0.0f;
@@ -120,14 +121,14 @@ const char* tunablesInconsistent() {
 
 bool focReady = false;
 bool wheelEnabled = false;
-bool cartMoving = false;
 float pivotRawDeg = 0.0f, prevThetaRad = 0.0f;
 uint32_t lastControlUs = 0, lastTelemetryMs = 0;
+float dtMax = 0.0f;              // longest control period seen while running (STATUS)
 bool telemetry = true;
 String line;
-
-enum class HomeStep { IDLE, SEEK, BACKOFF, CENTRE };
-HomeStep homeStep = HomeStep::IDLE;
+bool centreRejected = false;     // the last homing moveTo(0) was refused by the stepper library
+int32_t jogTarget = 0;
+uint32_t jogDeadlineMs = 0;
 
 // ------------------------------------------------------------------ settings
 void loadSettings() {
@@ -216,7 +217,14 @@ void sense(float dt) {
   if (focReady && !wheelEnabled) wheel.move(0.0f);
   z.omega = cfg.wheelSign * wheel.shaft_velocity;
   z.cartPresent = cfg.railFitted && cart != nullptr;
-  z.limitOk = !z.cartPresent || digitalRead(pins::kLimit) == LOW;  // NC to GND: LOW = closed = OK
+  z.pivotRaw = pivotRawDeg * DEG_TO_RAD;
+  z.dt = dt;
+  // Debounced: one noisy read does not trip, two in a row (4 ms) do. LOW = closed and powered.
+  static uint8_t minusOpen = 0, plusOpen = 0;
+  minusOpen = digitalRead(pins::kMinusSw) == LOW ? 0 : (minusOpen < 255 ? minusOpen + 1 : 255);
+  plusOpen = digitalRead(pins::kPlusSw) == LOW ? 0 : (plusOpen < 255 ? plusOpen + 1 : 255);
+  z.minusOk = minusOpen < hw::kDebounce;
+  z.plusOk = plusOpen < hw::kDebounce;
   if (cart) {
     z.x = cart->getCurrentPosition() / hw::kStepsPerMeter;
     z.xDot = cart->getCurrentSpeedInMilliHz() / 1000.0f / hw::kStepsPerMeter;
@@ -244,17 +252,23 @@ void applyWheel(const mc::Command& c) {
   wheel.move(cfg.wheelSign * c.wheelVolt);
 }
 
-// 12-19 (external review): stopMove() does not pick up a new acceleration by itself (FastAccelStepper:
-// "no update on stopMove()"), and JOG never set cartMoving, so STOP could be skipped.
-// Brake with brakeAccel (what the overrun prediction assumes) whenever the stepper is actually running.
+// stopMove() does not pick up a new acceleration by itself (FastAccelStepper: "no update on stopMove()"):
+// set brakeAccel (what the overrun prediction assumes) first. Whether the cart still moves is always asked
+// from the library (isRunning), never from a flag of ours (12-19 second review: the flag was cleared too early).
 void cartStop() {
-  if (cart && (cartMoving || cart->isRunning())) {
+  if (cart && cart->isRunning()) {
     cart->setAcceleration(static_cast<int32_t>(ctl.limits.brakeAccel * hw::kStepsPerMeter));
     cart->applySpeedAcceleration();
     cart->stopMove();
   }
-  cartMoving = false;
 }
+
+// E-stop / 24 V gone: the driver is already off; drop everything queued so nothing old runs when it comes back.
+void cartDrop() {
+  if (cart && cart->isRunning()) cart->forceStop();
+}
+
+bool cartRunning() { return cart && cart->isRunning(); }
 
 void applyCart(const mc::Command& c) {
   if (!cart || !z.cartPresent) return;
@@ -264,7 +278,6 @@ void applyCart(const mc::Command& c) {
   }
   cart->setSpeedInHz(static_cast<uint32_t>(ctl.limits.cartSpeed * hw::kStepsPerMeter));
   cart->moveByAcceleration(static_cast<int32_t>(c.cartAccel * hw::kStepsPerMeter));
-  cartMoving = true;
 }
 
 void allStop() {
@@ -296,67 +309,54 @@ bool wheelInit(bool forceAlign) {
 }
 
 // ------------------------------------------------------------------ homing
-uint32_t homeStepStartMs = 0;
-
+// The sequence (direction test, seek, back-off, centre, arrival check) is mc::Homing; this only drives the stepper.
 void homeFail(const char* why) {
   if (cart) cart->forceStop();
-  cartMoving = false;
-  homeStep = HomeStep::IDLE;
-  z.homed = false;
-  autoStart.cancel();
+  homing.abort();
+  autoStart.disarm();
   ctl.trip(why);
-  web::con.printf("HOME failed: %s. Check the limit wiring, then CLEAR and HOME again.\n", why);
+  web::con.printf("HOME failed: %s. CLEAR, then HOME again.\n", why);
 }
 
-void homeTick() {
-  if (ctl.state() != mc::State::HOMING || !cart) return;
-  const bool closed = digitalRead(pins::kLimit) == LOW;
-  const uint32_t inStep = millis() - homeStepStartMs;
-  switch (homeStep) {
-    case HomeStep::SEEK:  // slow towards -X until a switch opens
-      if (closed && inStep > hw::kHomeSeekMs) {
-        homeFail("home: no switch within 15 s");
-        break;
-      }
-      if (!closed) {
-        homeStepStartMs = millis();
-        cart->forceStopAndNewPosition(static_cast<int32_t>(-hw::kHardLimit * hw::kStepsPerMeter));
-        cart->setSpeedInHz(static_cast<uint32_t>(0.005f * hw::kStepsPerMeter));
-        cart->runForward();
-        homeStep = HomeStep::BACKOFF;
-      }
+void homeTick(float dt) {
+  if (ctl.state() != mc::State::HOMING || !cart) {
+    if (homing.busy()) homing.abort();
+    return;
+  }
+  const mc::Homing::Op op = homing.update(z, cartRunning(), centreRejected, dt);
+  switch (op) {
+    case mc::Homing::Op::DIR_TEST:
+      cart->setSpeedInHz(static_cast<uint32_t>(homing.dirTestSpeed * hw::kStepsPerMeter));
+      cart->setAcceleration(static_cast<int32_t>(homing.dirTestAccel * hw::kStepsPerMeter));
+      if (cart->move(-static_cast<int32_t>(homing.dirTestDist * hw::kStepsPerMeter)) != MOVE_OK) homeFail("stepper refused the test move");
       break;
-    case HomeStep::BACKOFF:  // creep back until it closes again
-      if (!closed && (inStep > hw::kHomeStepMs ||
-                      cart->getCurrentPosition() > (-hw::kHardLimit + hw::kHomeBackoffMax) * hw::kStepsPerMeter)) {
-        homeFail("home: switch did not release");
-        break;
-      }
-      if (closed) {
-        homeStepStartMs = millis();
-        cart->stopMove();
-        cart->setSpeedInHz(static_cast<uint32_t>(0.15f * hw::kStepsPerMeter));
-        cart->setAcceleration(static_cast<int32_t>(1.0f * hw::kStepsPerMeter));
-        cart->moveTo(0);
-        homeStep = HomeStep::CENTRE;
-      }
+    case mc::Homing::Op::SEEK:
+      cart->setSpeedInHz(static_cast<uint32_t>(homing.seekSpeed * hw::kStepsPerMeter));
+      cart->setAcceleration(static_cast<int32_t>(homing.seekAccel * hw::kStepsPerMeter));
+      cart->runBackward();
+      web::con.println("HOME: direction OK, moving towards -X (idler end) at 30 mm/s.");
       break;
-    case HomeStep::CENTRE:
-      if (!closed) {
-        homeFail("home: limit opened while centring");
-        break;
-      }
-      if (inStep > hw::kHomeStepMs) {
-        homeFail("home: centring timed out");
-        break;
-      }
-      if (!cart->isRunning()) {
-        homeStep = HomeStep::IDLE;
-        z.homed = true;
-        const char* why;
-        ctl.request(mc::Request::HOME_DONE, z, &why);
-        web::con.println("HOME done: cart at centre (x = 0).");
-      }
+    case mc::Homing::Op::SET_CREEP:
+      cart->forceStopAndNewPosition(static_cast<int32_t>(-hw::kHardLimit * hw::kStepsPerMeter));
+      cart->setSpeedInHz(static_cast<uint32_t>(homing.creepSpeed * hw::kStepsPerMeter));
+      cart->runForward();
+      break;
+    case mc::Homing::Op::STOP:
+      cart->stopMove();
+      break;
+    case mc::Homing::Op::CENTRE:
+      cart->setSpeedInHz(static_cast<uint32_t>(homing.centreSpeed * hw::kStepsPerMeter));
+      cart->setAcceleration(static_cast<int32_t>(homing.centreAccel * hw::kStepsPerMeter));
+      centreRejected = cart->moveTo(0) != MOVE_OK;
+      break;
+    case mc::Homing::Op::DONE: {
+      const char* why;
+      if (ctl.request(mc::Request::HOME_DONE, z, &why)) web::con.println("HOME done: cart at centre (x = 0).");
+      else homeFail(why);
+      break;
+    }
+    case mc::Homing::Op::FAIL:
+      homeFail(homing.failReason());
       break;
     default:
       break;
@@ -365,29 +365,50 @@ void homeTick() {
 
 void startHome(bool alreadyRequested = false) {
   const char* why;
-  z.homed = false;
   if (!alreadyRequested && !ctl.request(mc::Request::HOME_START, z, &why)) {
     web::con.printf("HOME rejected: %s\n", why);
     return;
   }
-  cart->setSpeedInHz(static_cast<uint32_t>(0.03f * hw::kStepsPerMeter));
-  cart->setAcceleration(static_cast<int32_t>(0.5f * hw::kStepsPerMeter));
-  cart->runBackward();
-  cartMoving = true;
-  homeStep = HomeStep::SEEK;
-  homeStepStartMs = millis();
-  web::con.println("HOME: moving towards -X (idler end) at 30 mm/s.");
+  centreRejected = false;
+  if (!homing.start(z, ctl.limits.hangRate, &why)) {
+    const char* w2;
+    ctl.request(mc::Request::STOP, z, &w2);
+    autoStart.disarm();
+    web::con.printf("HOME rejected: %s\n", why);
+    return;
+  }
+  web::con.println("HOME: 4 mm direction test (the hanging arm must swing towards +X)...");
+}
+
+// ------------------------------------------------------------------ jog
+void jogTick() {
+  if (ctl.state() != mc::State::JOGGING || !cart) return;
+  const char* why;
+  if (cartRunning()) {
+    if ((int32_t)(millis() - jogDeadlineMs) > 0) {
+      cartStop();
+      ctl.trip("jog timed out");
+    }
+    return;
+  }
+  if (cart->getCurrentPosition() == jogTarget) {
+    ctl.request(mc::Request::JOG_DONE, z, &why);
+    web::con.printf("JOG done: x = %.1f mm\n", z.x * 1000.0f);
+  } else {
+    ctl.trip("jog stopped short of the target");
+  }
 }
 
 // ------------------------------------------------------------------ console
 void status() {
-  web::con.printf("S mode=%s state=%s fault=%s zero=%d foc=%d rail=%d homed=%d limit=%s "
+  web::con.printf("S mode=%s state=%s fault=%s zero=%d foc=%d rail=%d homed=%d -X=%s +X/estop=%s "
                 "theta=%.2fdeg rate=%.1fdps x=%.1fmm xd=%.3fm/s w=%.1frad/s U=%.2fV u=%.2fm/s2 "
-                "signs P%+.0f W%+.0f X%d turns=%+.2f\n",
+                "signs P%+.0f W%+.0f X%d turns=%+.2f%s dtMax=%.1fms loop=%s\n",
                 mc::modeName(ctl.mode()), mc::stateName(ctl.state()), ctl.fault(), cfg.zeroValid, focReady,
-                cfg.railFitted, z.homed, z.limitOk ? "closed" : "OPEN", z.theta * RAD_TO_DEG,
-                z.thetaDot * RAD_TO_DEG, z.x * 1000.0f, z.xDot, z.omega, cmd.wheelVolt, cmd.cartAccel,
-                cfg.pivotSign, cfg.wheelSign, cfg.cartDirHighUp, ctl.turns());
+                cfg.railFitted, ctl.homed(), z.minusOk ? "closed" : "OPEN", z.plusOk ? "closed" : "OPEN",
+                z.theta * RAD_TO_DEG, z.thetaDot * RAD_TO_DEG, z.x * 1000.0f, z.xDot, z.omega, cmd.wheelVolt,
+                cmd.cartAccel, cfg.pivotSign, cfg.wheelSign, cfg.cartDirHighUp, ctl.turns(),
+                ctl.turnsKnown() ? "" : "(unknown)", dtMax * 1000.0f, autoStart.armed() ? "armed" : "off");
 }
 
 void help() {
@@ -397,12 +418,12 @@ void help() {
       "  RAIL 0|1     rail fitted? 0 = fixed base, mode A only*\n"
       "  INIT         wheel FOC alignment (wheel moves)\n"
       "  ZERO         hold the arm exactly upright, then send: stores upright*\n"
-      "  HOME         find -X limit, then drive to centre\n"
+      "  HOME         4 mm direction test, find the -X switch, drive to centre\n"
       "  SWING        swing up from hanging and catch\n"
       "  ARM          balance from hand-held upright (within 8 deg)\n"
       "  STOP / CLEAR stop everything / clear a fault\n"
-      "  JOG mm       move the cart (READY only): +mm must go towards the motor end\n"
-      "  PULSE V      0.2 s wheel pulse at hanging: theta change must be negative for V>0\n"
+      "  JOG mm       move the cart (READY, homed): +mm must go towards the motor end\n"
+      "  PULSE V      0.2 s wheel pulse at hanging (SAFE/READY): theta change must be negative for V>0\n"
       "  SIGNP / SIGNW / SIGNX   flip pivot / wheel / cart direction*\n"
       "  TEL 0|1      telemetry lines on/off; STATUS one line\n"
       "  UI 0|1       pendulum gestures on/off*  (hold the arm 20-70 deg out for 1 s:\n"
@@ -411,18 +432,33 @@ void help() {
       "  LOOP 0|1     demo loop: after a fall, damp and swing up again (max 5 tries)*\n"
       "  DAMP         bring a swinging pendulum to rest\n"
       "  SET k v / GAINS / SAVEGAINS / RESETGAINS   tune gains live*  (range-checked; limits only while stopped)\n"
-      "  UNWOUND      arm cable hangs straight again: turn counter = 0 (power-up also starts at 0)\n"
+      "  UNWOUND      arm cable hangs straight (look first!): turn counter = 0. Needed after every power-up;\n"
+      "               the GO gesture counts as this confirmation too\n"
       "  WIFI 0|1     phone hotspot MOMENTUM-xxxx (password momentum), page 192.168.4.1*");
 }
 
-// Settings that change what "safe" means (zero, signs, rail, limits, saving) are only accepted while
-// nothing moves: controller idle, no homing / jog in progress, wheel off. 12-19 external review #5.
-bool stillOrSay(const char* what) {
+// Settings that change what "safe" means (zero, signs, rail, limits, saving), diagnostics and OTA are only
+// accepted while nothing moves: controller idle, stepper queue empty (asked from the library), wheel driver
+// off AND the wheel actually stopped. 12-19 second review.
+bool still() {
   const mc::State st = ctl.state();
-  const bool idle = (st == mc::State::SAFE || st == mc::State::READY || st == mc::State::FAULT) &&
-                    homeStep == HomeStep::IDLE && !cartMoving && !wheelEnabled;
-  if (!idle) web::con.printf("%s rejected: STOP first and wait until nothing moves.\n", what);
-  return idle;
+  return (st == mc::State::SAFE || st == mc::State::READY || st == mc::State::FAULT) && !cartRunning() &&
+         !wheelEnabled && fabsf(z.omega) < hw::kStillOmega;
+}
+
+bool stillOrSay(const char* what) {
+  const bool ok = still();
+  if (!ok) web::con.printf("%s rejected: STOP first and wait until nothing moves.\n", what);
+  return ok;
+}
+
+void stopAll(const char* how) {
+  const char* why;
+  ctl.request(mc::Request::STOP, z, &why);
+  autoStart.disarm();  // STOP also ends the demo loop: only a new GO / SWING starts again
+  homing.abort();
+  allStop();
+  web::con.println(how);
 }
 
 void handle(String c) {
@@ -445,11 +481,17 @@ void handle(String c) {
   } else if (c.startsWith("RAIL ")) {
     if (!stillOrSay("RAIL")) return;
     cfg.railFitted = c.substring(5).toInt() != 0;
+    ctl.unhome();
     saveSettings();
     status();
   } else if (c == "INIT") {
-    if (ctl.state() == mc::State::SWINGUP || ctl.state() == mc::State::BALANCE) {
-      web::con.println("INIT rejected: STOP first.");
+    if (!stillOrSay("INIT")) return;
+    if (ctl.state() == mc::State::FAULT || !z.plusOk) {
+      web::con.println("INIT rejected: CLEAR the fault first (needs 24 V on and the E-stop released).");
+      return;
+    }
+    if (z.zeroValid && z.pivotOk && !ctl.hangingStill(z)) {
+      web::con.println("INIT rejected: let the pendulum hang still (the wheel wiggles).");
       return;
     }
     autoStart.cancel();
@@ -472,53 +514,40 @@ void handle(String c) {
     startHome();
   } else if (c == "SWING" || c == "ARM") {
     if (ctl.request(c == "SWING" ? mc::Request::SWING : mc::Request::ARM, z, &why)) {
+      autoStart.arm();
       web::con.printf("%s: mode %s.\n", c.c_str(), mc::modeName(ctl.mode()));
     } else {
       web::con.printf("%s rejected: %s\n", c.c_str(), why);
     }
   } else if (c == "STOP") {
-    ctl.request(mc::Request::STOP, z, &why);
-    autoStart.cancel();
-    homeStep = HomeStep::IDLE;
-    allStop();
-    web::con.println("Stopped.");
+    stopAll("Stopped (demo loop off until the next GO).");
   } else if (c == "CLEAR") {
-    ctl.request(mc::Request::CLEAR, z, &why);
-    web::con.println("Cleared; outputs off.");
+    if (ctl.request(mc::Request::CLEAR, z, &why)) web::con.println("Cleared; outputs off.");
+    else web::con.printf("CLEAR rejected: %s\n", why);
   } else if (c.startsWith("JOG ")) {
-    if (!cart || ctl.state() != mc::State::READY) {
-      web::con.println("JOG rejected: HOME first, and only in READY.");
+    if (!cart || !stillOrSay("JOG")) return;
+    if (!ctl.request(mc::Request::JOG, z, &why)) {
+      web::con.printf("JOG rejected: %s\n", why);
       return;
     }
     const float mm = constrain(c.substring(4).toFloat(), -100.0f, 100.0f);
     const float target = constrain(z.x + mm / 1000.0f, -ctl.limits.cartSoft, ctl.limits.cartSoft);
     cart->setSpeedInHz(static_cast<uint32_t>(0.1f * hw::kStepsPerMeter));
     cart->setAcceleration(static_cast<int32_t>(1.0f * hw::kStepsPerMeter));
-    cart->moveTo(static_cast<int32_t>(target * hw::kStepsPerMeter));
-    cartMoving = true;
+    jogTarget = static_cast<int32_t>(target * hw::kStepsPerMeter);
+    jogDeadlineMs = millis() + 1000 + static_cast<uint32_t>(fabsf(target - z.x) / 0.1f * 1000.0f);
+    if (cart->moveTo(jogTarget) != MOVE_OK) {
+      ctl.trip("stepper refused the jog");
+      web::con.println("JOG failed: the stepper library refused the move.");
+    }
   } else if (c.startsWith("PULSE ")) {
-    if (!focReady || ctl.state() == mc::State::SWINGUP || ctl.state() == mc::State::BALANCE) {
-      web::con.println("PULSE rejected: INIT first, and not while running.");
-      return;
-    }
-    const float v = constrain(c.substring(6).toFloat(), -6.0f, 6.0f);
-    const float t0 = z.theta;
-    wheel.enable();
-    const uint32_t start = millis();
-    while (millis() - start < 200) {
-      wheel.loopFOC();
-      wheel.move(cfg.wheelSign * v);
-    }
-    wheel.move(0);
-    wheel.disable();
-    delay(150);
-    sense(0.35f);
-    web::con.printf("PULSE %.1f V: theta moved %.1f deg (V>0 should give a negative change).\n", v,
-                  mc::wrapPi(z.theta - t0) * RAD_TO_DEG);
+    if (!stillOrSay("PULSE")) return;
+    ctl.setPulseVolt(constrain(c.substring(6).toFloat(), -6.0f, 6.0f));
+    if (!ctl.request(mc::Request::PULSE, z, &why)) web::con.printf("PULSE rejected: %s\n", why);
   } else if ((c == "SIGNP" || c == "SIGNW" || c == "SIGNX") && !stillOrSay(c.c_str())) {
     return;
   } else if (c == "SIGNP") {
-    cfg.pivotSign = -cfg.pivotSign;
+    cfg.pivotSign = -cfg.pivotSign;  // the turn counter runs on the raw angle: not affected
     cfg.zeroValid = false;
     saveSettings();
     web::con.println("Pivot sign flipped; ZERO again.");
@@ -531,7 +560,7 @@ void handle(String c) {
       cfg.cartDirHighUp = !cfg.cartDirHighUp;
       cart->setDirectionPin(pins::kDir, cfg.cartDirHighUp);
       saveSettings();
-      z.homed = false;
+      ctl.unhome();
       web::con.println("Cart direction flipped; HOME again.");
     }
   } else if (c.startsWith("SET ")) {
@@ -584,8 +613,8 @@ void handle(String c) {
     web::con.println(reset ? "Gains back to the built-in defaults." : "Gains saved to flash.");
   } else if (c == "UNWOUND") {
     if (!stillOrSay("UNWOUND")) return;
-    ctl.resetTurns();
-    web::con.println("Arm turn counter set to 0: only send this with the arm cable hanging straight.");
+    if (ctl.confirmUnwound(z, &why)) web::con.println("Arm turn counter = 0 (you confirmed the cable hangs straight).");
+    else web::con.printf("UNWOUND rejected: %s\n", why);
   } else if (c.startsWith("WIFI ")) {
     cfg.wifi = c.substring(5).toInt() != 0;
     saveSettings();
@@ -601,7 +630,7 @@ void handle(String c) {
     web::con.printf("Demo loop %s.\n", cfg.demoLoop ? "on" : "off");
   } else if (c == "GO") {
     autoStart.go();
-    web::con.println("GO: hands off.");
+    web::con.println(ctl.turnsKnown() ? "GO: hands off." : "GO: hands off (arm turn count unknown: UNWOUND first or it will stop).");
   } else if (c == "DAMP") {
     web::con.println(ctl.request(mc::Request::DAMP, z, &why) ? "Damping." : why);
   } else if (c.startsWith("TEL ")) {
@@ -630,8 +659,12 @@ void publishWeb() {
   s.zeroOk = cfg.zeroValid;
   s.focOk = focReady;
   s.rail = cfg.railFitted;
-  s.homed = z.homed;
-  s.limitOk = z.limitOk;
+  s.homed = ctl.homed();
+  s.minusOk = z.minusOk;
+  s.plusOk = z.plusOk;
+  s.turnsKnown = ctl.turnsKnown();
+  s.turns = ctl.turns();
+  s.still = still();
   s.gestures = cfg.gestures;
   s.loop = cfg.demoLoop;
   web::publish(s);
@@ -652,61 +685,6 @@ void readSerial() {
       line += ch;
     }
   }
-}
-
-// ------------------------------------------------------------------ status bar
-// Five LEDs, index 0 at +X. One colour per mode, the pattern says the state.
-RgbColor modeColour(mc::Mode m) {
-  switch (m) {
-    case mc::Mode::A_WHEEL: return RgbColor(0, 170, 255);  // cyan
-    case mc::Mode::B_CART: return RgbColor(255, 110, 0);   // amber
-    default: return RgbColor(190, 0, 255);                 // violet
-  }
-}
-
-RgbColor scale(RgbColor c, float k) {
-  k = constrain(k, 0.0f, 1.0f) * hw::kLedMax / 255.0f;
-  return RgbColor(c.R * k, c.G * k, c.B * k);
-}
-
-void fillTo(RgbColor c, float level) {  // bar graph, 0..1 lights 0..5 LEDs (last one partly)
-  for (int i = 0; i < hw::kLedCount; ++i) strip.SetPixelColor(i, scale(c, level * hw::kLedCount - i));
-}
-
-void renderLeds() {
-  static uint32_t last = 0;
-  const uint32_t ms = millis();
-  if (ms - last < hw::kLedMs) return;
-  last = ms;
-  const float t = ms * 1e-3f;
-  const RgbColor mc_ = modeColour(ctl.mode());
-  strip.ClearTo(RgbColor(0));
-  const mc::State s = ctl.state();
-  if (s == mc::State::FAULT && !autoStart.busy()) {
-    const bool on = fmodf(t, 0.5f) < 0.25f;
-    for (int i = 0; i < hw::kLedCount; ++i) strip.SetPixelColor(i, scale(RgbColor(255, 0, 0), on ? 1.0f : 0.1f));
-  } else if (!cfg.zeroValid) {  // needs set-up over USB
-    strip.SetPixelColor(2, scale(RgbColor(255, 255, 255), fmodf(t, 1.0f) < 0.5f ? 0.6f : 0.0f));
-  } else if (ui.side() != 0) {  // gesture being held: fill up towards the trigger
-    const RgbColor c = ui.side() > 0 ? modeColour(mc::nextMode(ctl.mode(), z.cartPresent)) : RgbColor(0, 255, 60);
-    fillTo(c, ui.progress());
-  } else if (s == mc::State::HOMING) {  // scanner
-    const float p = (sinf(t * 4.0f) * 0.5f + 0.5f) * (hw::kLedCount - 1);
-    for (int i = 0; i < hw::kLedCount; ++i) strip.SetPixelColor(i, scale(mc_, 1.0f - fabsf(i - p)));
-  } else if (s == mc::State::DAMPING || autoStart.busy()) {  // hands off: running dots
-    const int k = static_cast<int>(t * 8.0f) % hw::kLedCount;
-    strip.SetPixelColor(k, scale(RgbColor(255, 255, 255), 0.8f));
-    strip.SetPixelColor(hw::kLedCount - 1 - k, scale(mc_, 0.8f));
-  } else if (s == mc::State::SWINGUP) {  // energy meter: full bar = enough to reach the top
-    fillTo(mc_, 1.0f + ctl.energy(z) / (2.0f * ctl.limits.mgl));
-  } else if (s == mc::State::BALANCE) {  // spirit level: the light leans the way the arm leans
-    const float p = 2.0f - constrain(z.theta / (4.0f * DEG_TO_RAD), -1.0f, 1.0f) * 2.0f;
-    for (int i = 0; i < hw::kLedCount; ++i) strip.SetPixelColor(i, scale(mc_, 1.0f - 0.8f * fabsf(i - p)));
-  } else {  // idle: slow breathing in the mode colour
-    const float b = 0.15f + 0.45f * (0.5f - 0.5f * cosf(t * 2.0f));
-    for (int i = 0; i < hw::kLedCount; ++i) strip.SetPixelColor(i, scale(mc_, b));
-  }
-  strip.Show();
 }
 
 // ------------------------------------------------------------------ hands-free UI
@@ -731,10 +709,17 @@ void runUi(float dt) {
         }
         break;
       }
-      case mc::UiAction::GO:
+      case mc::UiAction::GO: {
+        // A person is at the machine holding the arm: that counts as "the cable hangs straight" (Operation_Guide).
+        const char* why;
+        if (!ctl.turnsKnown() && !ctl.confirmUnwound(z, &why)) {
+          web::con.printf("Gesture GO ignored: %s\n", why);
+          break;
+        }
         autoStart.go();
         web::con.println("Gesture: GO, hands off.");
         break;
+      }
       default:
         break;
     }
@@ -761,15 +746,13 @@ void runUi(float dt) {
 void setup() {
   pinMode(pins::kWheelEnable, OUTPUT);
   digitalWrite(pins::kWheelEnable, LOW);
-  pinMode(pins::kLimit, INPUT_PULLUP);  // plus the external 10k pull-up
+  pinMode(pins::kMinusSw, INPUT_PULLUP);  // plus the external 10 k pull-up + 100 nF at the optocoupler
+  pinMode(pins::kPlusSw, INPUT_PULLUP);
   Serial.begin(115200);
   delay(500);
   loadSettings();
   web::begin(cfg.wifi);
 
-  strip.Begin();
-  strip.ClearTo(RgbColor(0));
-  strip.Show();
   autoStart.loop = cfg.demoLoop;
 
   wheelBus.begin(pins::kWheelSda, pins::kWheelScl, hw::kI2cHz);
@@ -808,59 +791,66 @@ void setup() {
   ctl.setMode(static_cast<mc::Mode>(cfg.mode > 2 ? 0 : cfg.mode), z, &why);
 
   web::con.println("\nMomentum pendulum, three modes. Outputs are OFF. Type HELP.");
-  web::con.printf("pivot=%s wheelEnc=%s rail=%s limit=%s stepper=%s\n", z.pivotOk ? "OK" : "FAIL",
+  web::con.printf("pivot=%s wheelEnc=%s rail=%s -X=%s +X/estop=%s stepper=%s\n", z.pivotOk ? "OK" : "FAIL",
                 wheelSensor.currWireError == 0 ? "OK" : "FAIL", cfg.railFitted ? "yes" : "no",
-                z.limitOk ? "closed" : "OPEN", cart ? "OK" : "FAIL");
+                z.minusOk ? "closed" : "OPEN", z.plusOk ? "closed" : "OPEN", cart ? "OK" : "FAIL");
+  web::con.println("Arm turn count unknown after power-up: look that the arm cable hangs straight, then UNWOUND\n"
+                   "(or use the GO gesture, which counts as that check).");
   if (cfg.wifi) web::con.printf("Phone: join Wi-Fi %s (password momentum), open http://192.168.4.1\n", web::ssid());
   status();
 }
 
 void loop() {
-  if (web::otaBusy()) {  // flashing over Wi-Fi: hold everything off until the reboot
-    if (ctl.state() != mc::State::SAFE) {
+  if (web::otaBusy()) {  // flashing over Wi-Fi (only ever started while still()): hold everything off
+    if (ctl.state() != mc::State::SAFE && ctl.state() != mc::State::FAULT) {
       const char* why = nullptr;
       ctl.request(mc::Request::STOP, z, &why);
     }
-    autoStart.cancel();
-    homeStep = HomeStep::IDLE;
+    autoStart.disarm();
+    homing.abort();
     allStop();
     delay(5);
     return;
   }
+  if (web::takeStop()) stopAll("STOP (phone).");  // the phone's STOP skips the command queue
   readSerial();
   if (focReady) wheel.loopFOC();
 
   const uint32_t now = micros();
   if (now - lastControlUs >= hw::kControlUs) {
     float dt = (now - lastControlUs) * 1e-6f;
-    if (lastControlUs == 0 || dt > 0.02f) dt = hw::kControlUs * 1e-6f;
+    if (lastControlUs == 0) dt = hw::kControlUs * 1e-6f;
     lastControlUs = now;
     sense(dt);
-    homeTick();
-    runUi(dt);
     const mc::State before = ctl.state();
-    if (before != mc::State::HOMING) {
-      cmd = ctl.step(z);
-      if (ctl.state() == mc::State::FAULT || ctl.state() == mc::State::SAFE || ctl.state() == mc::State::READY) {
-        allStop();
-        if (ctl.state() == mc::State::FAULT && before != mc::State::FAULT) {
-          web::con.printf("FAULT: %s\n", ctl.fault());
-          // The cart position is only a step count. After any fault with the cart in use (including an E-stop
-          // that cut the driver while USB kept the ESP32 alive) it can no longer be trusted: HOME again first.
-          if (ctl.mode() != mc::Mode::A_WHEEL) z.homed = false;
-          if (!mc::faultIsRetryable(ctl.fault())) autoStart.cancel();
-        }
-      } else {
-        applyWheel(cmd);
-        applyCart(cmd);
-      }
-    } else if (!z.limitOk && homeStep == HomeStep::IDLE) {
-      ctl.trip("limit during homing");
+    if (before != mc::State::SAFE && before != mc::State::FAULT && before != mc::State::READY) dtMax = fmaxf(dtMax, dt);
+    cmd = ctl.step(z);  // every state: the safety checks run while homing / jogging / idle too
+    const mc::State s = ctl.state();
+    if (s == mc::State::FAULT && before != mc::State::FAULT) {
+      web::con.printf("FAULT: %s\n", ctl.fault());
+      homing.abort();
+      if (ctl.permitLost()) cartDrop();  // E-stop / 24 V gone: clear the queue, nothing old runs afterwards
+      if (!mc::faultIsRetryable(ctl.fault())) autoStart.disarm();
+    }
+    if (s == mc::State::HOMING) {
+      wheelOff();
+      homeTick(dt);
+    } else if (s == mc::State::JOGGING) {
+      wheelOff();
+      jogTick();
+    } else if (s == mc::State::SWINGUP || s == mc::State::BALANCE || s == mc::State::DAMPING || s == mc::State::PULSE) {
+      applyWheel(cmd);
+      applyCart(cmd);
+    } else {
       allStop();
     }
+    float dTh;
+    if (ctl.takePulseResult(&dTh))
+      web::con.printf("PULSE: theta moved %.1f deg (V>0 should give a negative change).\n", dTh * RAD_TO_DEG);
+    runUi(dt);
   }
 
-  renderLeds();
+  web::setOtaAllowed(still());
   publishWeb();
   if (telemetry && millis() - lastTelemetryMs >= hw::kTelemetryMs) {
     lastTelemetryMs = millis();

@@ -87,18 +87,19 @@
   <text x="316" y="542" class="pin">[Encoder_1]  SDA1 IO23 SCL1 IO5</text>
   <text x="316" y="562" class="pin">[USB-C]      CH340 串口 115200</text>
   <text x="316" y="582" class="pin">[M1_OUT]     不接</text>
-  <text x="316" y="602" class="pin">[扩展口2 IO4]  灯条 DIN（330Ω，见右上）</text>
+  <text x="316" y="602" class="pin">[扩展口2] IO15 −X / IO4 +X 限位（右上）</text>
   <text x="316" y="620" class="s">电源件装进电子舱后面板（PR #2）</text>
 
-  <!-- LED supply (12-19) -->
-  <rect x="476" y="140" width="160" height="134" class="box" stroke="#00e5ff"/>
-  <text x="486" y="162" class="t">灯条供电</text>
-  <text x="486" y="180" class="s">WS2812B 要 ≥ 3.5 V</text>
-  <text x="486" y="198" class="pin">V4 + (按钮后24V)</text>
-  <text x="486" y="214" class="pin"> → X8 MP1584 5V</text>
-  <text x="486" y="230" class="pin"> → X9 1N4001 →</text>
-  <text x="486" y="246" class="pin">灯条 VCC ≈ 4.3 V</text>
-  <text x="486" y="264" class="s">GND 共地；不再接 3.3 V</text>
+  <!-- limit opto inputs (12-19 round 2) -->
+  <rect x="476" y="140" width="176" height="150" class="box" stroke="#00e5ff"/>
+  <text x="486" y="162" class="t">限位输入（舱内）</text>
+  <text x="486" y="180" class="pin">−X: GX12 1 (常电24V)</text>
+  <text x="486" y="196" class="pin"> →10k→−X NC→PC817#2</text>
+  <text x="486" y="212" class="pin"> 输出 → IO15</text>
+  <text x="486" y="230" class="pin">+X: 按钮 NO (急停后)</text>
+  <text x="486" y="246" class="pin"> →10k→+X NC→PC817#3</text>
+  <text x="486" y="262" class="pin"> 输出 → IO4</text>
+  <text x="486" y="280" class="s">10k 上拉 3V3 + 100nF；低 = 正常</text>
 
   <!-- PC -->
   <rect x="40" y="560" width="150" height="70" class="box"/>
@@ -149,10 +150,10 @@
   <text x="316" y="736" class="t">R11 GX12 7 芯（电子舱后面板）</text>
   <text x="316" y="756" class="pin">1 +24V(保险丝后)  2 GND</text>
   <text x="316" y="772" class="pin">3 3V3(扩展口)     4 STEP IO17</text>
-  <text x="316" y="788" class="pin">5 DIR IO16        6 LIMIT IO15</text>
+  <text x="316" y="788" class="pin">5 DIR IO16        6 空（备用）</text>
   <text x="316" y="804" class="pin">7 急停使能（按钮 NO 后 24V）</text>
   <path d="M450 630V712" stroke="#ff4fd8" stroke-width="3" fill="none"/>
-  <text x="458" y="668" fill="#ff4fd8" class="s">扩展口 1 TX1/RX1 + 扩展口 2 IO15</text>
+  <text x="458" y="668" fill="#ff4fd8" class="s">扩展口 1 TX1/RX1</text>
 
   <path d="M600 760H700" stroke="#ff4fd8" stroke-width="5" fill="none" stroke-dasharray="10 5"/>
   <text x="616" y="748" fill="#ff4fd8" class="s">R9 拖链</text>
@@ -164,8 +165,8 @@
   <text x="716" y="772" class="pin">STEP/DIR ← GX12 4/5</text>
   <text x="716" y="788" class="pin">EN ← PC817#1（急停链）</text>
   <text x="716" y="804" class="pin">MS1/MS2 = 1/8 细分</text>
-  <text x="716" y="820" class="s">两只 PC817 的 LED 串联，</text>
-  <text x="716" y="834" class="s">由 GX12 7 经 4.7k 点亮</text>
+  <text x="716" y="820" class="s">PC817#1 LED 由 GX12 7</text>
+  <text x="716" y="834" class="s">（按钮后 24V）经 4.7k 点亮</text>
 
   <rect x="950" y="712" width="200" height="80" class="box" stroke="#ff4fd8"/>
   <text x="966" y="736" class="t">R3 42 步进电机</text>
@@ -174,15 +175,15 @@
   <path d="M910 752H950" class="wph"/>
 
   <rect x="40" y="712" width="230" height="182" class="box" stroke="#ff4fd8"/>
-  <text x="56" y="736" class="t">限位 + 急停回传回路</text>
-  <text x="56" y="754" class="pin">IO15 → GX12 6 → 小车上</text>
-  <text x="56" y="770" class="pin">R12 SS-5GL2 ×2 NC 串联</text>
-  <text x="56" y="786" class="pin">（开关在小车，导轨端</text>
-  <text x="56" y="802" class="pin">  凸轮压滚轮）→ 拖链</text>
-  <text x="56" y="818" class="pin">→ PC817#2 C-E → GND</text>
-  <text x="56" y="838" class="s">IO15 10k 上拉到 3V3 + 100 nF</text>
-  <text x="56" y="854" class="s">开关被压 / 断线 / 按急停</text>
-  <text x="56" y="870" class="s">任一 = 回路断 = 停机</text>
+  <text x="56" y="736" class="t">限位（不走拖链）</text>
+  <text x="56" y="754" class="pin">R12 SS-01GL2 ×2 在小车上</text>
+  <text x="56" y="770" class="pin">导轨两端的打印凸轮</text>
+  <text x="56" y="786" class="pin">压滚轮；开关线从电子舱</text>
+  <text x="56" y="802" class="pin">+X 侧线口进舱（右上）</text>
+  <text x="56" y="818" class="pin">硬止挡前有 RB0806 缓冲</text>
+  <text x="56" y="838" class="s">−X 断 = 限位/断线</text>
+  <text x="56" y="854" class="s">+X 断 = 限位/断线/急停</text>
+  <text x="56" y="870" class="s">都是 NC：断线也是停机</text>
   <text x="56" y="886" class="s">（插着 USB 也能看到急停）</text>
   <path d="M270 772H300" stroke="#ff4fd8" stroke-width="2.5" fill="none"/>
 

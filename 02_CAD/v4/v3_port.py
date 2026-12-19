@@ -60,7 +60,27 @@ def bore_profile(boreD):
             (Rb, -5.5), (Rb, -1.5), (Rb + .5, -1), (Rb + .5, 0), (0, 0)]
 
 
-def seat_v3(boreD, marks, extra=None):
+RIB_N, RIB_W, RIB_TIP_D = 6, 1.2, 15.8   # 12-19 第 2 轮：FDM 压筋孔（孔 Ø16.6 + 6 条筋，筋顶 Ø15.8 → 688 外圈 Ø16 过盈 0.2）
+
+
+def bearing_ribs(boreD):
+    """688 两个孔里的压筋：轴向贯穿直段，入口 0.8 mm 一段只到一半高当导向。FDM 打出来的筋会被外圈挤扁一点，
+    径向固持靠筋，不靠 638 填缝（胶只是附加）。轴向：两个外圈分别被预紧顶在各自孔底台肩上（背靠背），不会被拔出。"""
+    import math
+    out = None
+    Rb, rt = boreD / 2, RIB_TIP_D / 2
+    for z0, z1, zlead in ((-5.5, -2.3, (-2.3, -1.5)), (-33.7, -30.5, (-34.5, -33.7))):
+        for k in range(RIB_N):
+            a = 360.0 / RIB_N * k + 30.0
+            r = box(rt, Rb + 0.3, -RIB_W / 2, RIB_W / 2, z0, z1)
+            r = r.union(box((rt + Rb) / 2, Rb + 0.3, -RIB_W / 2, RIB_W / 2, *zlead))
+            # box(x0,x1,y0,y1,z0,z1) 在 XY 平面：径向沿 X，绕 Z 转到各角度
+            r = r.rotate((0, 0, 0), (0, 0, 1), a)
+            out = r if out is None else out.union(r)
+    return out
+
+
+def seat_v3(boreD, marks, extra=None, ribs=False):
     """extra(s) 在打孔之前被调用，用来加 V4 的造型，保证功能孔最后切、不被造型改动。"""
     s = seat_outline_wp(-35, -1)
     s = s.union(poly_xy([(-15, YP), (15, YP), (15, 0), (12, 0), (12, -12), (-12, -12), (-12, 0), (-15, 0)], RPZ1, -35))
@@ -69,6 +89,8 @@ def seat_v3(boreD, marks, extra=None):
     if extra:
         s = extra(s)
     s = s.cut(rev_z(bore_profile(boreD)))
+    if ribs:
+        s = s.union(bearing_ribs(boreD))
     s = s.cut(box(-10, 10, YP - 1, -11, -26, -8))
     for k in range(marks):
         x0 = 12 + 3 * k
