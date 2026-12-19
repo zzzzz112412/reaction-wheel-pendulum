@@ -37,6 +37,16 @@ def assembly(size):
     os.environ["FLYWHEEL"] = str(size)
     sys.path.insert(0, str(CAD / "整机"))
     import build_full as full
+    # Each matrix job has an isolated checkout. A parallel rail job cannot refresh this copy.
+    result = full.rail_check_result()
+    count = len(full.R.sweep_positions())
+    if result is None or result.get("positions") != count:
+        report("导轨记录缺失或过期，先在本次整机工作区重跑导轨检查。")
+        rail()
+        result = full.rail_check_result()
+    require(result is not None and result.get("problems") == 0 and result.get("positions") == count,
+            "导轨检查缺失、版本不符或存在问题")
+    report(f"导轨记录与当前脚本一致，覆盖 {count} 个位置。")
     full.build()
     limits = json.loads(Path(full.OVERLAP_LIMITS).read_text(encoding="utf-8"))
     expected = {"|".join(sorted(pair)) for pair in full.DESIGNED_OVERLAP}
@@ -50,9 +60,7 @@ def assembly(size):
     require(all(math.isfinite(v) for v in full.DESIGNED_SEEN.values()), "重叠体积异常")
     failures = full.report(distances, static)
     raw = (CAD / "整机/整机_干涉检查.md").read_text(encoding="utf-8")
-    # The upstream report uses a fixed zero for the separate rail scan.
-    (OUT / f"assembly-{size}.md").write_text(
-        raw.replace("（0 处问题）", "（另见本轮 rail 作业，须单独核实）"), encoding="utf-8")
+    (OUT / f"assembly-{size}.md").write_text(raw, encoding="utf-8")
     report(f"Ø{size} 整机 {len(mesh)} 件，最近距离记录 {len(distances)} 组，"
            f"检查器报错 {len(failures)} 项。另核端点、遗漏件和工具路径。", bool(failures))
     require(not failures, "整机干涉或静态检查失败")
@@ -61,6 +69,9 @@ def assembly(size):
 def rail():
     sys.path.insert(0, str(CAD / "rail"))
     import rail_v1 as r
+    import hashlib
+    script = Path(r.__file__)
+    digest = hashlib.sha1(script.read_bytes()).hexdigest()
     points = set(r.sweep_positions())
     require(set(range(140, 161)) | set(range(-160, -139)) <= points, "导轨末端扫掠不足")
     issues = r.check(r.env_static())
@@ -72,6 +83,11 @@ def rail():
     pitch = abs(r.DS_SCREWS[1] - r.DS_SCREWS[0])
     report(f"缓冲座孔距 {pitch:.2f} mm，按常规 M5 头径 8.5 mm 筛查，另核实实际头型。", pitch <= 8.5)
     require(not issues, "导轨检查失败")
+    require(hashlib.sha1(script.read_bytes()).hexdigest() == digest, "导轨检查期间源码已变更")
+    record = {"problems": len(issues), "positions": len(points), "rail_v1_sha1": digest}
+    payload = json.dumps(record, indent=1)
+    (OUT / "rail_check.json").write_text(payload, encoding="utf-8")
+    script.with_name("rail_check.json").write_text(payload, encoding="utf-8")
 
 
 def sections():
