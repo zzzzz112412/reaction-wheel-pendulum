@@ -1,9 +1,10 @@
-// Review reproducer for c87a7cc. Link against the unchanged MomentumCore.cpp.
+// R3 observations and a reverse-direction regression for the R4 stillness gate.
 // Host observations only. Mark hazardous states in the engineering report.
 #include "MomentumCore.h"
 #include <cstdio>
 #include <initializer_list>
 #include <cmath>
+#include <cstring>
 using namespace mc;
 static Measurement ok(){
     Measurement z;
@@ -59,20 +60,39 @@ int main(){
         Homing h;Measurement z=ok();
         constexpr double pi=3.14159265359,Q=pi/2048,dt=.00001;
         double d=init*pi/180,w=0;
-        z.theta=pi+std::round(d/Q)*Q;
-        if (!h.start(z,.35,&why)) { std::printf("actual +X, initial %+d deg: start refused\n",init); continue; }
-        h.update(z,false,false,z.dt);
-        Homing::Op op=Homing::Op::NONE;
-        for(int i=0;i<21000 && op==Homing::Op::NONE;i++){
-            double t=i*dt;
-            double a=t<.1/3?3:t<.04?0:t<.04+.1/3?-3:0;
+        auto sample = [&](){ z.theta=wrapPi(float(pi+std::round(d/Q)*Q)); };
+        auto integrate = [&](double a){
             w+=dt*(-.119476*std::sin(d)+.012179*a*std::cos(d)-.0015*std::tanh(w/.01))/.00143089;
             d+=dt*w;
+        };
+        sample();
+        if (!h.start(z,.35,&why)) {
+            std::fprintf(stderr,"HOME start refused: %s\n",why);
+            return 1;
+        }
+        // Round 4 waits for stillness. Let the residual swing decay before initiating motion.
+        Homing::Op op=Homing::Op::NONE;
+        for(int frame=0;frame<8000 && op==Homing::Op::NONE;frame++){
+            for(int i=0;i<200;i++) integrate(0);
+            sample();
+            op=h.update(z,false,false,.002f);
+        }
+        if(op!=Homing::Op::DIR_TEST){
+            std::fprintf(stderr,"initial %+d deg: direction test never started\n",init);
+            return 1;
+        }
+        op=Homing::Op::NONE;
+        for(int i=0;i<30000 && op==Homing::Op::NONE;i++){
+            double t=i*dt;
+            integrate(t<.1/3?3:t<.04?0:t<.04+.1/3?-3:0);
             if((i+1)%200==0){
-                z.theta=pi+std::round(d/Q)*Q;
-                op=h.update(z,t<.074,false,z.dt);
+                sample();
+                op=h.update(z,t<.074,false,.002f);
             }
         }
-        std::printf("actual +X, initial %+d deg: %s\n",init,op==Homing::Op::SEEK?"SEEK":op==Homing::Op::FAIL?"refused":"inconclusive");
+        const bool refused=op==Homing::Op::FAIL &&
+                           std::strstr(h.failReason(),"towards +X")!=nullptr;
+        std::printf("actual +X, initial %+d deg: %s\n",init,refused?"refused":op==Homing::Op::SEEK?"SEEK":"inconclusive");
+        if(!refused) return 1;
     }
 }
