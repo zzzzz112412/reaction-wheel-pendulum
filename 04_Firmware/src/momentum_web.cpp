@@ -39,7 +39,7 @@ input,select{background:#0f1217;color:var(--txt);border:1px solid var(--line);bo
 <header><h1>MOMENTUM</h1><div id="st">--</div></header><main>
 <div class="card"><div class="row"><button class="m" id="mA" onclick="c('MODE A')">A 飞轮</button><button class="m" id="mB" onclick="c('MODE B')">B 小车</button><button class="m" id="mC" onclick="c('MODE C')">C 一起</button></div>
 <div class="row" style="margin-top:8px"><button id="go" onclick="c('GO')">GO 起摆</button><button id="stop" onclick="stop()">STOP</button></div>
-<div style="color:var(--dim);font-size:11px;margin-top:6px">手机 STOP 是软件停止，不是急停。真要停：按机器上的金属按钮。</div></div>
+<div style="color:var(--dim);font-size:11px;margin-top:6px">手机 STOP 是软件停止，不是急停。真要停：拍导轨端（电机那头）的红色蘑菇头急停。电子舱上的金属按钮只是电源开关，不是急停。</div></div>
 <div class="card kv"><div><b id="th">-</b><span>倾角 °</span></div><div><b id="x">-</b><span>小车 mm</span></div><div><b id="w">-</b><span>飞轮 rad/s</span></div><div><b id="u">-</b><span>输出</span></div></div>
 <div class="card"><canvas id="cv"></canvas><div style="color:var(--dim);font-size:11px"><b style="color:#e6e9ee">—</b> 倾角 ±30° <b style="color:#c8963c">—</b> 小车 ±150 mm <b style="color:#00aaff">—</b> 飞轮 ±90 rad/s · 最近 20 秒</div></div>
 <div class="card flags" id="fl"></div>
@@ -47,7 +47,8 @@ input,select{background:#0f1217;color:var(--txt);border:1px solid var(--line);bo
 <button onclick="c('ZERO')">ZERO 竖直零点</button><button onclick="c('INIT')">INIT 飞轮对齐</button><button onclick="c('HOME')">HOME 回零</button><button onclick="c('CLEAR')">CLEAR 清故障</button></div>
 <div class="row" style="margin-top:8px"><button onclick="c('SIGNP')">摆方向</button><button onclick="c('SIGNW')">飞轮方向</button><button onclick="c('SIGNX')">小车方向</button><button onclick="c('PULSE 2')">PULSE 2V</button></div>
 <div class="row" style="margin-top:8px"><button onclick="c('RAIL 1')">有导轨</button><button onclick="c('RAIL 0')">没导轨</button><button onclick="c('JOG 20')">JOG +20</button><button onclick="c('JOG -20')">JOG −20</button></div>
-<div class="row" style="margin-top:8px"><button onclick="c('UNWOUND')">线已理顺</button><button onclick="c('UI 1')">手势开</button><button onclick="c('UI 0')">手势关</button><button onclick="c('LOOP 1')">演示循环开</button><button onclick="c('LOOP 0')">演示循环关</button></div></details></div>
+<div class="row" style="margin-top:8px"><button onclick="c('UNWOUND')">线已理顺</button><button onclick="c('UI 1')">手势开</button><button onclick="c('UI 0')">手势关</button><button onclick="c('LOOP 1')">演示循环开</button><button onclick="c('LOOP 0')">演示循环关</button></div>
+<div class="row" style="margin-top:8px"><button onclick="c('WHEEL 85')">装的是 Ø85 飞轮</button><button onclick="c('WHEEL 100')">装的是 Ø100 飞轮</button></div></details></div>
 <div class="card"><details><summary>调参（只在这次开机有效；满意了点“存”）</summary><div class="row">
 <select id="k"></select><input id="v" type="number" step="any" style="width:110px"><button onclick="c('SET '+k.value+' '+v.value)">设</button><button onclick="c('GAINS')">看</button><button onclick="c('SAVEGAINS')">存</button><button onclick="c('RESETGAINS')">恢复默认</button></div></details></div>
 <div class="card"><div class="row"><input id="cmd" placeholder="命令，例如 STATUS" style="flex:1"><button style="flex:0 0 70px" onclick="c(cmd.value);cmd.value=''">发送</button></div><pre id="log"></pre></div>
@@ -57,7 +58,7 @@ const k=document.getElementById('k');K.forEach(n=>{const o=document.createElemen
 const $=i=>document.getElementById(i),N=200,H={t:[],x:[],w:[]};
 function say(t){const l=$('log');l.textContent=(l.textContent+t+'\n').slice(-4000);l.scrollTop=1e9}
 async function c(q){if(!q)return;try{const r=await fetch('/c?q='+encodeURIComponent(q));if(!r.ok)say('⚠ 命令没被接收（'+r.status+' 忙），再点一次：'+q)}catch(e){say('⚠ 没连上，命令没发出去：'+q)}}
-async function stop(){for(let i=0;i<5;i++){try{const r=await fetch('/stop');if(r.ok){say('STOP 已送到控制器');return}}catch(e){}}say('⚠ STOP 没送到！按机器上的急停按钮')}
+async function stop(){for(let i=0;i<5;i++){try{const ac=new AbortController();setTimeout(()=>ac.abort(),700);const r=await fetch('/stop',{signal:ac.signal});if(r.ok){say('STOP 已送到控制器');return}}catch(e){}}say('⚠ STOP 没送到！拍导轨端的红色蘑菇头急停')}
 function plot(){const cv=$('cv'),r=devicePixelRatio||1,W=cv.clientWidth*r,Hh=cv.clientHeight*r;cv.width=W;cv.height=Hh;const g=cv.getContext('2d');
 g.strokeStyle='#262c36';g.lineWidth=r;g.beginPath();g.moveTo(0,Hh/2);g.lineTo(W,Hh/2);g.stroke();
 [['t',30,'#e6e9ee'],['x',150,'#c8963c'],['w',90,'#00aaff']].forEach(([key,s,col])=>{const a=H[key];g.strokeStyle=col;g.lineWidth=1.6*r;g.beginPath();
@@ -180,6 +181,12 @@ const char* ssid() { return ssidBuf; }
 bool otaBusy() { return otaOn; }
 
 void setOtaAllowed(bool ok) { otaAllowed = ok; }
+
+void flushCommands() {
+  char buf[kCmdLen];
+  while (cmdQueue && xQueueReceive(cmdQueue, buf, 0) == pdTRUE) {
+  }
+}
 
 bool takeStop() {
   if (!stopPressed) return false;

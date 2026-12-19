@@ -1,0 +1,8 @@
+小车锁块: 7.3 cm³, 约 9 g
+/usr/local/lib/python3.13/site-packages/cadquery/utils.py:82: FutureWarning: save will be removed in the next release.
+  warn(f"{f.__name__} will be removed in the next release.", FutureWarning)
+开关 +1：标称动作 150.00 mm（OP ± 0.8、打印 ± 0.3 → 148.1…151.9）
+  平台上滚轮离孔中心 12.50（设计 12.5）；|x| = 160 时 12.50
+开关 -1：标称动作 150.00 mm（OP ± 0.8、打印 ± 0.3 → 148.1…151.9）
+  平台上滚轮离孔中心 12.50（设计 12.5）；|x| = 160 时 12.50
+干涉检查：0 处（97 个位置）

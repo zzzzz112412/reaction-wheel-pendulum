@@ -1,0 +1,9 @@
+electrical · 本地工作树 · 仅为工程筛查，实机未放行
+无接线 SVG（第 4 轮收口 S1），以 Wiring_Guide 文字图和接线表为准。
+配置引脚 {'kMinusSw': 15, 'kPlusSw': 4, 'kStep': 17, 'kDir': 16, 'kWheelEnable': 12}。文本筛查不验证实际布线和极性。
+RXEF110 在 BOM / 接线表 / SVG 的出现次数为 3 / 6 / 无 SVG
+RXEF135 在 BOM / 接线表 / SVG 的出现次数为 3 / 5 / 无 SVG
+CHECK: RXEF150 在 BOM / 接线表 / SVG 的出现次数为 1 / 1 / 无 SVG
+RXEF160 在 BOM / 接线表 / SVG 的出现次数为 3 / 6 / 无 SVG
+CHECK: 接线说明提及 27 V，需核查 V4 整板额定、阈值容差和波形。
+支路故障、急停延迟、热降额、回馈和器件额定仍须独立验证。

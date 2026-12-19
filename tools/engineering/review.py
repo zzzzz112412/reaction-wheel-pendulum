@@ -85,9 +85,14 @@ def sections():
         rows = csv.reader(source)
         next(rows)
         table = csv.writer(dest)
-        table.writerow(["文件", "方向", "坐标1", "坐标2", "本轮交点 mm", "第三轮交点 mm"])
+        table.writerow(["文件", "方向", "坐标1", "坐标2", "本轮交点 mm", "基线交点 mm"])
         count = 0
         for file, _, _, axis, a, b, previous in rows:
+            if not (ROOT / file).is_file():  # 改名 / 删除的件：记为变化并要求人工核实，不让整项任务崩溃
+                table.writerow([file, axis, a, b, "文件已不存在", previous])
+                changed.append(f"{Path(file).name}（文件已删除或改名）")
+                count += 1
+                continue
             if file not in meshes:
                 meshes[file] = trimesh.load_mesh(ROOT / file)
             # Intersect the line with triangles via projected barycentric coordinates.
@@ -117,7 +122,7 @@ def sections():
                 else:
                     report("锁块截面拓扑已变，请重新核算撞击钉包络。", True)
     require(count > 0, "截面基线为空")
-    report(f"实交 STL 截面 {count} 条。相对 R3 变化超过 0.01 mm 或交点数量变化 {changed}。变化须核实设计意图。", bool(changed))
+    report(f"实交 STL 截面 {count} 条。相对基线（第 4 轮冻结版）变化超过 0.01 mm 或交点数量变化 {changed}。变化须核实设计意图。", bool(changed))
 
 
 def geometry():
@@ -176,7 +181,11 @@ def geometry():
 def electrical():
     main = (FW / "src/momentum_main.cpp").read_text(encoding="utf-8")
     guide = (DOC / "Wiring_Guide.md").read_text(encoding="utf-8")
-    svg = " ".join(ET.parse(DOC / "assets/wiring_v3.svg").getroot().itertext())
+    svg_path = DOC / "assets/wiring_v3.svg"
+    # 第 4 轮收口 S1：旧 SVG 删除，接线以 Wiring_Guide 文字图和接线表为准；没有 SVG 时跳过 SVG 文字比对。
+    svg = " ".join(ET.parse(svg_path).getroot().itertext()) if svg_path.is_file() else None
+    if svg is None:
+        report("无接线 SVG（第 4 轮收口 S1），以 Wiring_Guide 文字图和接线表为准。")
     bom = (ROOT / "05_BOM/BOM_V3.md").read_text(encoding="utf-8")
     pins = {}
     roles = {"kMinusSw": r"[−-]X\s*限位", "kPlusSw": r"\+X\s*限位",
@@ -188,7 +197,7 @@ def electrical():
         require(re.search(token, guide), f"{name} IO{n} 不在接线说明中")
         require(any(re.search(roles[name], row) and re.search(token, row)
                     for row in guide.splitlines()), f"{name} 对应接线行与 IO{n} 不一致")
-        if not re.search(token, svg):
+        if svg is not None and not re.search(token, svg):
             report(f"{name} IO{n} 未在 SVG 文字中检出", True)
     report(f"配置引脚 {pins}。文本筛查不验证实际布线和极性。")
     require(len(set(pins.values())) == len(pins), "关键引脚复用")
@@ -196,9 +205,9 @@ def electrical():
         require(re.search(r"^\|\s*" + ref + r"\s*\|", bom, re.M), f"BOM 漏项 {ref}")
     for model in sorted(set(re.findall(r"RXEF\d+", bom + guide))):
         report(f"{model} 在 BOM / 接线表 / SVG 的出现次数为 "
-               f"{bom.count(model)} / {guide.count(model)} / {svg.count(model)}",
-               model == "RXEF150" or any(model not in t for t in (bom, guide, svg)))
-    if "P5B" not in svg:
+               f"{bom.count(model)} / {guide.count(model)} / {svg.count(model) if svg is not None else '无 SVG'}",
+               model == "RXEF150" or any(model not in t for t in (bom, guide) + ((svg,) if svg is not None else ())))
+    if svg is not None and "P5B" not in svg:
         report("接线图未标 P5B，核实分叉与拖链上游保护。", True)
     if re.search(r"27\s*V", guide):
         report("接线说明提及 27 V，需核查 V4 整板额定、阈值容差和波形。", True)

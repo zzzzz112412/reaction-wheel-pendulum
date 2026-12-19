@@ -1,0 +1,116 @@
+  B swing-up: catch 1.85 s, |x|max 98 mm, end BALANCE, rms 1.02 deg
+PASS  mode B swings up and balances inside the soft limit
+  C swing-up: catch 1.85 s, |x|max 79 mm, end BALANCE, rms 0.63 deg
+PASS  mode C swings up and balances inside the soft limit
+  A swing-up (no rail): catch 3.25 s, end BALANCE, rms 0.44 deg (none)
+PASS  mode A swings up with the wheel and balances (no rail)
+  A ARM at 3 deg + 40 deg/s push: end BALANCE, |x|max 0.0 mm, rms 0.46 deg
+PASS  mode A balances on the rail with the cart held
+  power-up: turns known 0, SWING refused (arm turn count unknown: check the cable hangs straight, then UNWOUND (or the GO gesture))
+PASS  after power-up the turn count is unknown and starts are refused
+PASS  UNWOUND refused with the arm out at 86 deg
+PASS  UNWOUND (or the GO gesture) with the arm held 34 deg out is accepted
+  wound 1.2 turns: turns 1.20, SWING refused (arm cable wound up: turn the arm back by hand)
+  unwound by hand: turns -0.00, SWING accepted
+PASS  arm turn counter blocks starts when wound and follows hand unwinding
+PASS  a new ZERO / SIGNP does not add a phantom turn (counter on the raw angle)
+PASS  a 0.2 s pivot reading gap makes the turn count unknown
+  DAMP started
+  spun while running: state FAULT, fault arm cable wound up, turns 1.50, CLEAR refused (arm cable wound up: turn the arm back by hand, then UNWOUND)
+PASS  winding past 1.5 turns faults and CLEAR waits for unwinding
+  B with 12 ms latency: end BALANCE, rms 0.99 deg, last-second |u|max 1.1 m/s^2
+PASS  mode B balances calmly with 12 ms stepper latency
+  (old LQR gains, same latency: last-second |u|max 15.0 m/s^2)
+PASS  old LQR gains chatter at the accel limit with latency (model sanity)
+  C with 20 ms latency + 10 ms wheel filter: end BALANCE, rms 0.59 deg, last-second |u|max 1.5 m/s^2
+PASS  mode C balances with 20 ms stepper latency and the wheel-speed filter
+  B push 80 deg/s: mode B, end BALANCE, |x|max 50 mm
+PASS  mode B rejects an 80 deg/s push
+PASS  B refused without rail
+PASS  mode change refused while swinging
+PASS  mode change allowed when hanging still
+PASS  B swing refused before HOME
+PASS  B swing accepted after HOME
+PASS  open -X switch trips a fault and invalidates HOME
+PASS  mode change refused in FAULT
+PASS  CLEAR refused while the switch is still open
+PASS  CLEAR accepted once it is closed
+PASS  swing refused after the limit trip until HOME again
+PASS  swing accepted after HOME again
+PASS  fast cart near the end trips before the soft limit (braking distance + latency)
+  x 126 mm, 0.5 m/s: trips with +15 m/s^2 queued 1, with -15 queued 0
+PASS  brake prediction counts the acceleration already in the step queue
+PASS  only a fall may be cleared by a gesture / the demo loop
+PASS  gesture ignored until the arm has been seen at the bottom
+PASS  gesture needs the full hold time
+PASS  bob held on the +X side = NEXT_MODE
+PASS  one action per gesture
+PASS  bob held on the -X side = GO
+PASS  beyond 70 deg is not a gesture
+PASS  gestures ignored while running
+PASS  mode cycle A->B->C->A, A only without rail
+  B hands-free from a 50 deg release: homes 1, damped 4.05 s, swing 5.23 s, balance 7.58 s, |x|max 80 mm, end BALANCE
+PASS  mode B: GO -> HOME -> damp -> swing-up -> balance, no laptop
+  A hands-free from a 50 deg release: inits 1, damped 10.73 s, swing 11.54 s, balance 14.76 s, end BALANCE
+PASS  mode A: GO -> INIT -> wheel damps -> swing-up -> balance
+  C hands-free (already homed): damped 3.25 s, balance 6.54 s, end BALANCE
+PASS  mode C: no re-home when already homed
+PASS  READY after HOME
+PASS  E-stop while idle (READY): fault, queue dropped, HOME invalid
+PASS  CLEAR refused while the E-stop is pressed
+PASS  released + CLEAR -> SAFE (no automatic restart)
+PASS  JOG refused until HOME again
+PASS  RAIL 0: -X input ignored
+PASS  RAIL 0: the E-stop permit still trips
+  HOME from x = +20 mm: done at 0 (done)
+PASS  HOME: direction test, seek, back-off, centre, arrival checked
+  HOME with DIR reversed: refused (cart moved towards +X (or the pivot sign is wrong): check SIGNP, then SIGNX)
+PASS  HOME stops after 4 mm when the cart moves the wrong way
+  E-stop during the seek: stopped (+X limit, E-stop pressed or 24 V off)
+PASS  E-stop during HOME is never taken for the home switch
+  start on the -X switch: refused (-X limit switch open (or its wire))
+PASS  HOME refused when the -X switch is already open
+  start swinging -4.0 deg: DIR reversed -> refused (cart moved towards +X (or the pivot sign is wrong): check SIGNP, then SIGNX); correct -> done
+  start swinging -3.0 deg: DIR reversed -> refused (cart moved towards +X (or the pivot sign is wrong): check SIGNP, then SIGNX); correct -> done
+  start swinging -1.5 deg: DIR reversed -> refused (cart moved towards +X (or the pivot sign is wrong): check SIGNP, then SIGNX); correct -> done
+  start swinging +1.5 deg: DIR reversed -> refused (cart moved towards +X (or the pivot sign is wrong): check SIGNP, then SIGNX); correct -> done
+  start swinging +3.0 deg: DIR reversed -> refused (cart moved towards +X (or the pivot sign is wrong): check SIGNP, then SIGNX); correct -> done
+  start swinging +4.0 deg: DIR reversed -> refused (cart moved towards +X (or the pivot sign is wrong): check SIGNP, then SIGNX); correct -> done
+  start swinging +8.0 deg: DIR reversed -> refused (cart moved towards +X (or the pivot sign is wrong): check SIGNP, then SIGNX); correct -> done
+PASS  HOME: reversed DIR refused for every starting swing up to 8 deg (stillness gate)
+PASS  HOME: correct DIR completes after the arm settles, for every starting swing up to 8 deg
+  -X input flickers 6 ms in mid-seek: stopped (second touch of the -X switch not found)
+PASS  HOME: a short -X wire break in mid-seek is not taken for the switch (two touches must agree)
+  stepper never reports stopped: stopped (the 4 mm test move did not finish)
+PASS  HOME: a test move that never ends fails (no endless busy)
+PASS  HOME refused without ZERO
+PASS  HOME: jitter across the +-pi seam at the bottom counts as still (direction test starts)
+PASS  JOG is a state of its own (not READY, so nothing stops it)
+PASS  JOGGING survives a control step
+PASS  a jog past the soft limit trips
+PASS  PULSE accepted when hanging still and idle
+PASS  PULSE drives the wheel
+PASS  PULSE ends by itself after 0.35 s and reports
+PASS  PULSE refused while swinging
+PASS  a 12 ms control period while running trips
+PASS  swing-up has a time limit
+PASS  demo loop restarts after a fall while armed
+PASS  STOP disarms: no restart after the fall
+  fall + permit lost 0.2 s + restored, 6 s later: FAULT, fault fell over, loop off
+PASS  fall, then E-stop, then release: stays in FAULT, demo loop disarmed (no swing-up without a person)
+PASS  even a GO does nothing until a manual CLEAR after a lost permit
+PASS  manual CLEAR ends the latch and leaves everything off (SAFE, not homed)
+PASS  HOME is invalid after the permit was lost
+PASS  fell over + -X opened afterwards: not retryable, no restart
+PASS  UNWOUND refused without ZERO
+PASS  UNWOUND refused while the arm moves (2 rad/s)
+PASS  a 500 ms gap between two valid readings makes the turn count unknown
+PASS  mode A: a fault while jogging invalidates HOME
+PASS  PULSE refused while the arm turn count is unknown
+PASS  mode B PULSE with the wheel sensor lost: fault, wheel off
+  swing-up timer with 6 ms periods: fault after 15.0 s
+PASS  swing-up time limit counts real time
+  128 mm, 0.55 m/s, queue 4x(+15) then -15: trips 1; 5x(-15): trips 0
+PASS  brake prediction plays back the whole queue, not only the last command
+
+all passed

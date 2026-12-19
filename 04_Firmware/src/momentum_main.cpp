@@ -87,6 +87,35 @@ struct Settings {
   bool wifi = true;         // phone hotspot (momentum_web.cpp)
 } cfg;
 
+// Flywheel sets (third review P1-09): the whole parameter set changes at once with WHEEL 85 | 100, never key by
+// key. Values = 01_Docs/calc/flywheel_small_results.md (4 significant digits, the stability figures there are
+// computed from exactly these numbers).
+struct WheelSet {
+  int d;
+  float kA[3], kB[4], kC[2][5], mgl, jp;
+};
+const WheelSet kWheels[] = {
+    {85, {52.13f, 5.347f, 0.1333f}, {-44.64f, -4.685f, -37.18f, -17.29f},
+     {{-34.93f, -5.547f, 29.48f, -24.30f, -0.1608f}, {-84.35f, -8.762f, -160.9f, -56.01f, -0.2007f}}, 0.1195f, 1.431e-3f},
+    {100, {59.44f, 6.133f, 0.1662f}, {-41.86f, -4.355f, -39.44f, -16.68f},
+     {{-31.81f, -3.666f, 35.66f, -10.27f, -0.1438f}, {-80.82f, -8.661f, -231.5f, -65.96f, -0.2882f}}, 0.1362f, 1.636e-3f},
+};
+int wheelD = 85;
+
+void applyWheelSet(int d) {
+  for (const WheelSet& w : kWheels) {
+    if (w.d != d) continue;
+    auto& g = ctl.gains;
+    for (int i = 0; i < 3; ++i) g.kA[i] = w.kA[i];
+    for (int i = 0; i < 4; ++i) g.kB[i] = w.kB[i];
+    for (int r = 0; r < 2; ++r)
+      for (int i = 0; i < 5; ++i) g.kC[r][i] = w.kC[r][i];
+    ctl.limits.mgl = w.mgl;
+    ctl.limits.jp = w.jp;
+    wheelD = d;
+  }
+}
+
 // Tunable from the phone / serial: SET name value, SAVEGAINS, RESETGAINS.
 struct Tunable {
   const char* name;
@@ -104,7 +133,7 @@ Tunable tunables[] = {
     {"centerKp", &ctl.gains.centerKp, 1, 0, 100, false}, {"centerKd", &ctl.gains.centerKd, 1, 0, 30, false},
     {"catchDeg", &ctl.limits.catchAngle, RAD_TO_DEG, 10, 30, true}, {"tripDeg", &ctl.limits.tripAngle, RAD_TO_DEG, 15, 40, true},
     {"wheelVolt", &ctl.limits.wheelVolt, 1, 3, 12, true}, {"cartAccel", &ctl.limits.cartAccel, 1, 2, 15, true},
-    {"cartSpeed", &ctl.limits.cartSpeed, 1, 0.1f, 1.0f, true},
+    {"cartSpeed", &ctl.limits.cartSpeed, 1, 0.1f, 0.7f, true},  // third review P0-07: no more than the 0.7 the end energy is sized for
 };
 constexpr int kTunables = sizeof(tunables) / sizeof(tunables[0]);
 float tunableDefaults[kTunables];
@@ -126,7 +155,8 @@ uint32_t lastControlUs = 0, lastTelemetryMs = 0;
 float dtMax = 0.0f;              // longest control period seen while running (STATUS)
 bool telemetry = true;
 String line;
-bool centreRejected = false;     // the last homing moveTo(0) was refused by the stepper library
+bool moveRejected = false;       // the stepper library refused the last homing operation (Homing fails on it)
+uint32_t stopHoldUntilMs = 0;    // after a STOP: commands that start motion are refused until then
 int32_t jogTarget = 0;
 uint32_t jogDeadlineMs = 0;
 
@@ -145,8 +175,12 @@ void loadSettings() {
   cfg.focZero = prefs.getFloat("fZero", NOT_SET);
   cfg.focDir = prefs.getChar("fDir", 0);
   cfg.wifi = prefs.getBool("wifi", true);
+  applyWheelSet(prefs.getUChar("wheel", 85));
+  // Saved tunables belong to the wheel they were saved with: another wheel -> ignore them (no mixed sets).
+  const bool gainsMatch = prefs.getUChar("gWheel", 85) == wheelD;
   for (int i = 0; i < kTunables; ++i) {
     tunableDefaults[i] = *tunables[i].v;
+    if (!gainsMatch) continue;
     const float v = prefs.getFloat(tunables[i].name, *tunables[i].v);
     const float shown = v * tunables[i].scale;
     if (isfinite(v) && shown >= tunables[i].lo && shown <= tunables[i].hi) *tunables[i].v = v;  // else keep the default
@@ -263,9 +297,11 @@ void cartStop() {
   }
 }
 
-// E-stop / 24 V gone: the driver is already off; drop everything queued so nothing old runs when it comes back.
+// E-stop / 24 V gone, homing failed: drop everything queued so nothing old runs when power comes back.
+// forceStop() still plays out the queue (FastAccelStepper 2.0.2: "the stepper command queue will be processed"),
+// forceStopAndNewPosition() aborts it (third review P0-01). The position is lost: HOME is invalid anyway.
 void cartDrop() {
-  if (cart && cart->isRunning()) cart->forceStop();
+  if (cart && cart->isRunning()) cart->forceStopAndNewPosition(cart->getCurrentPosition());
 }
 
 bool cartRunning() { return cart && cart->isRunning(); }
@@ -311,7 +347,7 @@ bool wheelInit(bool forceAlign) {
 // ------------------------------------------------------------------ homing
 // The sequence (direction test, seek, back-off, centre, arrival check) is mc::Homing; this only drives the stepper.
 void homeFail(const char* why) {
-  if (cart) cart->forceStop();
+  cartDrop();
   homing.abort();
   autoStart.disarm();
   ctl.trip(why);
@@ -323,35 +359,42 @@ void homeTick(float dt) {
     if (homing.busy()) homing.abort();
     return;
   }
-  const mc::Homing::Op op = homing.update(z, cartRunning(), centreRejected, dt);
+  const mc::Homing::Op op = homing.update(z, cartRunning(), moveRejected, dt);
+  moveRejected = false;
+  auto run = [](float speed, float accel, bool forward) {
+    cart->setSpeedInHz(static_cast<uint32_t>(speed * hw::kStepsPerMeter));
+    cart->setAcceleration(static_cast<int32_t>(accel * hw::kStepsPerMeter));
+    moveRejected = (forward ? cart->runForward() : cart->runBackward()) != MOVE_OK;  // checked next period
+  };
   switch (op) {
     case mc::Homing::Op::DIR_TEST:
       cart->setSpeedInHz(static_cast<uint32_t>(homing.dirTestSpeed * hw::kStepsPerMeter));
       cart->setAcceleration(static_cast<int32_t>(homing.dirTestAccel * hw::kStepsPerMeter));
-      if (cart->move(-static_cast<int32_t>(homing.dirTestDist * hw::kStepsPerMeter)) != MOVE_OK) homeFail("stepper refused the test move");
+      moveRejected = cart->move(-static_cast<int32_t>(homing.dirTestDist * hw::kStepsPerMeter)) != MOVE_OK;
+      web::con.println("HOME: arm still, 4 mm direction test...");
       break;
     case mc::Homing::Op::SEEK:
-      cart->setSpeedInHz(static_cast<uint32_t>(homing.seekSpeed * hw::kStepsPerMeter));
-      cart->setAcceleration(static_cast<int32_t>(homing.seekAccel * hw::kStepsPerMeter));
-      cart->runBackward();
+      run(homing.seekSpeed, homing.seekAccel, false);
       web::con.println("HOME: direction OK, moving towards -X (idler end) at 30 mm/s.");
       break;
+    case mc::Homing::Op::CREEP_PLUS: run(homing.creepSpeed, homing.seekAccel, true); break;
+    case mc::Homing::Op::CREEP_MINUS: run(homing.creepSpeed, homing.seekAccel, false); break;
     case mc::Homing::Op::SET_CREEP:
       cart->forceStopAndNewPosition(static_cast<int32_t>(-hw::kHardLimit * hw::kStepsPerMeter));
-      cart->setSpeedInHz(static_cast<uint32_t>(homing.creepSpeed * hw::kStepsPerMeter));
-      cart->runForward();
+      run(homing.creepSpeed, homing.seekAccel, true);
       break;
     case mc::Homing::Op::STOP:
-      cart->stopMove();
+      cartStop();
       break;
     case mc::Homing::Op::CENTRE:
       cart->setSpeedInHz(static_cast<uint32_t>(homing.centreSpeed * hw::kStepsPerMeter));
       cart->setAcceleration(static_cast<int32_t>(homing.centreAccel * hw::kStepsPerMeter));
-      centreRejected = cart->moveTo(0) != MOVE_OK;
+      moveRejected = cart->moveTo(0) != MOVE_OK;
       break;
     case mc::Homing::Op::DONE: {
       const char* why;
-      if (ctl.request(mc::Request::HOME_DONE, z, &why)) web::con.println("HOME done: cart at centre (x = 0).");
+      if (ctl.request(mc::Request::HOME_DONE, z, &why))
+        web::con.printf("HOME done: cart at centre (x = 0). Two touches agreed within %.2f mm.\n", homing.touchGap() * 1000.0f);
       else homeFail(why);
       break;
     }
@@ -369,7 +412,7 @@ void startHome(bool alreadyRequested = false) {
     web::con.printf("HOME rejected: %s\n", why);
     return;
   }
-  centreRejected = false;
+  moveRejected = false;
   if (!homing.start(z, ctl.limits.hangRate, &why)) {
     const char* w2;
     ctl.request(mc::Request::STOP, z, &w2);
@@ -377,7 +420,7 @@ void startHome(bool alreadyRequested = false) {
     web::con.printf("HOME rejected: %s\n", why);
     return;
   }
-  web::con.println("HOME: 4 mm direction test (the hanging arm must swing towards +X)...");
+  web::con.println("HOME: waiting for the arm to hang still, then a 4 mm direction test (the arm must swing towards +X)...");
 }
 
 // ------------------------------------------------------------------ jog
@@ -403,12 +446,13 @@ void jogTick() {
 void status() {
   web::con.printf("S mode=%s state=%s fault=%s zero=%d foc=%d rail=%d homed=%d -X=%s +X/estop=%s "
                 "theta=%.2fdeg rate=%.1fdps x=%.1fmm xd=%.3fm/s w=%.1frad/s U=%.2fV u=%.2fm/s2 "
-                "signs P%+.0f W%+.0f X%d turns=%+.2f%s dtMax=%.1fms loop=%s\n",
+                "signs P%+.0f W%+.0f X%d turns=%+.2f%s dtMax=%.1fms loop=%s wheel=%d permitLatched=%d\n",
                 mc::modeName(ctl.mode()), mc::stateName(ctl.state()), ctl.fault(), cfg.zeroValid, focReady,
                 cfg.railFitted, ctl.homed(), z.minusOk ? "closed" : "OPEN", z.plusOk ? "closed" : "OPEN",
                 z.theta * RAD_TO_DEG, z.thetaDot * RAD_TO_DEG, z.x * 1000.0f, z.xDot, z.omega, cmd.wheelVolt,
                 cmd.cartAccel, cfg.pivotSign, cfg.wheelSign, cfg.cartDirHighUp, ctl.turns(),
-                ctl.turnsKnown() ? "" : "(unknown)", dtMax * 1000.0f, autoStart.armed() ? "armed" : "off");
+                ctl.turnsKnown() ? "" : "(unknown)", dtMax * 1000.0f, autoStart.armed() ? "armed" : "off", wheelD,
+                ctl.permitLost());
 }
 
 void help() {
@@ -434,6 +478,7 @@ void help() {
       "  SET k v / GAINS / SAVEGAINS / RESETGAINS   tune gains live*  (range-checked; limits only while stopped)\n"
       "  UNWOUND      arm cable hangs straight (look first!): turn counter = 0. Needed after every power-up;\n"
       "               the GO gesture counts as this confirmation too\n"
+      "  WHEEL 85|100 which flywheel is fitted: switches the whole gain set (idle only)*\n"
       "  WIFI 0|1     phone hotspot MOMENTUM-xxxx (password momentum), page 192.168.4.1*");
 }
 
@@ -454,6 +499,7 @@ bool stillOrSay(const char* what) {
 
 void stopAll(const char* how) {
   const char* why;
+  stopHoldUntilMs = millis() + 1000;  // commands that start motion are refused for 1 s after any STOP
   ctl.request(mc::Request::STOP, z, &why);
   autoStart.disarm();  // STOP also ends the demo loop: only a new GO / SWING starts again
   homing.abort();
@@ -465,6 +511,15 @@ void handle(String c) {
   c.trim();
   c.toUpperCase();
   const char* why = "";
+  // Third review P0-06: one admission rule for every command that starts motion (serial, phone, gestures use
+  // the same Controller::request checks; this adds the 1 s hold after a STOP).
+  static const char* const kMotion[] = {"HOME", "SWING", "ARM", "GO", "DAMP", "JOG", "PULSE", "INIT", "WHEEL"};
+  for (const char* m : kMotion) {
+    if (c.startsWith(m) && (int32_t)(millis() - stopHoldUntilMs) < 0) {
+      web::con.printf("%s refused: sent within 1 s of a STOP.\n", m);
+      return;
+    }
+  }
   if (c == "HELP") {
     help();
   } else if (c == "STATUS") {
@@ -490,7 +545,7 @@ void handle(String c) {
       web::con.println("INIT rejected: CLEAR the fault first (needs 24 V on and the E-stop released).");
       return;
     }
-    if (z.zeroValid && z.pivotOk && !ctl.hangingStill(z)) {
+    if (!z.pivotOk || fabsf(z.thetaDot) > ctl.limits.hangRate || (z.zeroValid && !ctl.hangingStill(z))) {
       web::con.println("INIT rejected: let the pendulum hang still (the wheel wiggles).");
       return;
     }
@@ -609,8 +664,29 @@ void handle(String c) {
         prefs.putFloat(tunables[i].name, *tunables[i].v);
       }
     }
+    prefs.putUChar("gWheel", static_cast<uint8_t>(wheelD));
     prefs.end();
     web::con.println(reset ? "Gains back to the built-in defaults." : "Gains saved to flash.");
+  } else if (c.startsWith("WHEEL ")) {
+    if (!stillOrSay("WHEEL")) return;
+    const int d = c.substring(6).toInt();
+    if (d != 85 && d != 100) {
+      web::con.println("WHEEL 85 or WHEEL 100");
+      return;
+    }
+    // The whole set at once; tuned values saved for the other wheel are dropped (RESETGAINS), FOC alignment kept
+    // (same motor). The upright zero changes with the wheel's mass: ZERO again.
+    for (int i = 0; i < kTunables; ++i) *tunables[i].v = tunableDefaults[i];
+    applyWheelSet(d);
+    for (int i = 0; i < kTunables; ++i) tunableDefaults[i] = *tunables[i].v;
+    prefs.begin("momentum", false);
+    for (int i = 0; i < kTunables; ++i) prefs.remove(tunables[i].name);
+    prefs.putUChar("wheel", static_cast<uint8_t>(d));
+    prefs.putUChar("gWheel", static_cast<uint8_t>(d));
+    prefs.end();
+    cfg.zeroValid = false;
+    saveSettings();
+    web::con.printf("Flywheel %d: whole gain set (A, B, C, mgl, jp) switched, saved tuning dropped. ZERO again.\n", d);
   } else if (c == "UNWOUND") {
     if (!stillOrSay("UNWOUND")) return;
     if (ctl.confirmUnwound(z, &why)) web::con.println("Arm turn counter = 0 (you confirmed the cable hangs straight).");
@@ -697,7 +773,7 @@ void runUi(float dt) {
         mc::Measurement hang = z;  // the arm is held out on purpose: judge "still" only
         hang.theta = PI;
         if (ctl.state() == mc::State::FAULT) {
-          if (!mc::faultIsRetryable(ctl.fault())) {
+          if (!ctl.faultRetryable() || ctl.permitLost()) {
             web::con.printf("Gesture ignored: fault \"%s\" needs CLEAR from the phone.\n", ctl.fault());
             break;
           }
@@ -712,6 +788,7 @@ void runUi(float dt) {
       case mc::UiAction::GO: {
         // A person is at the machine holding the arm: that counts as "the cable hangs straight" (Operation_Guide).
         const char* why;
+        if ((int32_t)(millis() - stopHoldUntilMs) < 0) break;  // same 1 s hold after STOP as the commands
         if (!ctl.turnsKnown() && !ctl.confirmUnwound(z, &why)) {
           web::con.printf("Gesture GO ignored: %s\n", why);
           break;
@@ -726,7 +803,12 @@ void runUi(float dt) {
   }
   switch (autoStart.update(ctl, z, dt)) {
     case mc::AutoAction::DO_INIT:
-      web::con.println(wheelInit(false) ? "Auto: wheel ready." : "Auto: wheel INIT failed.");
+      if (cfg.focDir == 0 || cfg.focZero == NOT_SET) {  // would wiggle the wheel: only by hand (INIT)
+        web::con.println("Auto: the wheel has no stored alignment. Send INIT by hand first (arm hanging still).");
+        focReady = false;  // AutoStart sees INIT failed and gives up
+      } else {
+        web::con.println(wheelInit(false) ? "Auto: wheel ready." : "Auto: wheel INIT failed.");
+      }
       break;
     case mc::AutoAction::DO_HOME:
       startHome(true);  // AutoStart has already moved the controller to HOMING
@@ -812,7 +894,10 @@ void loop() {
     delay(5);
     return;
   }
-  if (web::takeStop()) stopAll("STOP (phone).");  // the phone's STOP skips the command queue
+  if (web::takeStop()) {  // the phone's STOP skips the command queue ...
+    stopAll("STOP (phone).");
+    web::flushCommands();  // ... and drops what was queued before it (an old GO / HOME must not run after it)
+  }
   readSerial();
   if (focReady) wheel.loopFOC();
 
@@ -829,9 +914,18 @@ void loop() {
     if (s == mc::State::FAULT && before != mc::State::FAULT) {
       web::con.printf("FAULT: %s\n", ctl.fault());
       homing.abort();
-      if (ctl.permitLost()) cartDrop();  // E-stop / 24 V gone: clear the queue, nothing old runs afterwards
-      if (!mc::faultIsRetryable(ctl.fault())) autoStart.disarm();
     }
+    // Third review P0-01: checked EVERY period, not only on entering FAULT. A permit that opens while a fall is
+    // already latched still drops the queue and ends the demo loop; any later non-retryable cause disarms too.
+    if (!z.plusOk || ctl.permitLost()) {
+      cartDrop();
+      homing.abort();
+      if (autoStart.armed() || autoStart.busy()) {
+        autoStart.disarm();
+        web::con.println("Stop permit lost: demo loop off. Release the E-stop, CLEAR, then GO again.");
+      }
+    }
+    if (s == mc::State::FAULT && !ctl.faultRetryable()) autoStart.disarm();
     if (s == mc::State::HOMING) {
       wheelOff();
       homeTick(dt);

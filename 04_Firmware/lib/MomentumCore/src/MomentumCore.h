@@ -17,6 +17,10 @@
 // the -X (home) switch and the +X switch / stop permit are two separate inputs; homing, jogging and the
 // wheel test pulse are states of their own (Homing below is host-tested), and the arm turn counter runs on
 // the raw encoder angle, becomes "unknown" after a reading gap or a power-up, and needs a person to confirm.
+// 12-19 (third review): a lost stop permit is LATCHED (only a person's CLEAR ends it, the demo loop / gestures
+// never), a second cause while already in FAULT makes the fault non-retryable, homing waits for the arm to be
+// still before the direction test and touches the -X switch twice, timers run on the measured period, the
+// brake prediction integrates every queued command, and the wheel checks follow the wheel actually in use.
 #pragma once
 
 #include <stdint.h>
@@ -59,9 +63,9 @@ struct Gains {
   // Mode B:  u = -kB . [theta, thetaDot, x, xDot]
   // B/C are delay-robust: designed against 0-24 ms of stepper latency in the linear model with the
   // firmware's thetaDot filter AND (mode C) the 10 ms wheel-speed filter. calc/flywheel_small_study.py.
-  // 12-19 second review: re-optimised with the wheel filter and over 0-24 ms (worst |eig| B 0.990, C 0.979;
+  // 12-19 second review: re-optimised with the wheel filter and over 0-24 ms (worst |eig| of these 4-digit values B 0.98964, C 0.97875;
   // the previous set reached 1.001 at 24 ms in mode C once the wheel filter was modelled).
-  float kB[4] = {-44.64f, -4.686f, -37.18f, -17.29f};
+  float kB[4] = {-44.64f, -4.685f, -37.18f, -17.29f};
   // Mode C:  [u, U] = -kC . [theta, thetaDot, x, xDot, omega]
   float kC[2][5] = {{-34.93f, -5.547f, 29.48f, -24.30f, -0.1608f},
                     {-84.35f, -8.762f, -160.9f, -56.01f, -0.2007f}};
@@ -155,9 +159,13 @@ class Controller {
   // PULSE result: theta change [rad] of the last completed pulse; true once per completed pulse.
   bool takePulseResult(float* dTheta);
 
-  // True when the last trip was a loss of the +X / stop-permit input (E-stop, 24 V off): the hardware
-  // layer drops the step queue at once instead of braking (the driver is off anyway).
+  // Latched when the +X / stop-permit input opened at ANY time (E-stop, 24 V off), whatever the state.
+  // The hardware layer drops the step queue at once. Only a manual CLEAR (phone / serial) ends the latch;
+  // the demo loop and the gestures refuse to clear it.
   bool permitLost() const { return permitLost_; }
+  // The demo loop / a gesture may clear this fault by itself: the only cause since the last CLEAR was
+  // "fell over" (any later cause, also one raised while already in FAULT, makes it false).
+  bool faultRetryable() const { return state_ == State::FAULT && retryable_; }
 
  private:
   Command swingup(const Measurement& z);
@@ -179,45 +187,69 @@ class Controller {
   bool pulseDone_ = false;
   float turns_ = 0.0f, prevRaw_ = 0.0f, lostT_ = 0.0f;
   bool haveRaw_ = false, turnsKnown_ = false;
-  bool homed_ = false, permitLost_ = false;
-  float lastAccel_ = 0.0f;
+  bool homed_ = false, permitLost_ = false, retryable_ = false;
+  // Cart commands issued but not yet executed by the stepper (newest last): the brake prediction plays
+  // them back in order instead of assuming the newest one for the whole latency (third review P0-07).
+  static const int kQ = 16;
+  float accelHist_[kQ] = {};
+  int histN_ = 0;
+  void pushAccel(float a);
+  void clearAccel() { histN_ = 0; }
+  float brakeEnd(const Measurement& z) const;
 };
 
 // ---------------------------------------------------------------- homing
 // Host-testable homing sequence. The hardware layer calls update() every control period while the
-// controller is in HOMING and carries out the returned operation on the stepper:
-//   DIR_TEST  move dirTestDist towards -X (dirTestSpeed, dirTestAccel): the hanging pendulum must swing
-//             towards +X (theta goes down). Wrong way = DIR or pivot sign reversed: stop before the seek.
-//   SEEK      run towards -X at seekSpeed until the -X switch opens
-//   SET_CREEP set the position to -hardLimit, creep towards +X at creepSpeed
-//   STOP      stop (decelerate)
-//   CENTRE    moveTo(0) at centreSpeed / centreAccel; the layer reports moveRejected if the driver refused
-//   DONE / FAIL  finished (fail(): reason)
+// controller is in HOMING and carries out the returned operation on the stepper. It reports `running`
+// (the stepper still moves) and `rejected` (the stepper library refused the LAST operation: any refusal fails).
+//   (STILL)    no operation: wait until the hanging arm is still (theta range < stillRange for stillTime),
+//              so a residual swing can not fake or hide the direction response (third review P0-02)
+//   DIR_TEST   move dirTestDist towards -X (dirTestSpeed, dirTestAccel): the hanging pendulum must swing
+//              towards +X (theta goes down). Wrong way = DIR or pivot sign reversed: stop before the seek.
+//   SEEK       run towards -X at seekSpeed until the -X switch opens (at most seekMaxDist)
+//   STOP       decelerate to a stop
+//   CREEP_PLUS / CREEP_MINUS  run slowly (creepSpeed) towards +X / -X
+//   SET_CREEP  set the position to -hardLimit (stop at once, creep speed) and creep towards +X
+//   CENTRE     moveTo(0) at centreSpeed / centreAccel
+//   DONE / FAIL  finished (failReason())
+// Order: STILL, DIR_TEST, SEEK (first touch, fast), STOP, CREEP_PLUS until the switch closes + clearDist,
+// STOP, CREEP_MINUS (second touch, slow) -> both touches must agree within touchTol, SET_CREEP until it closes
+// again (release within backoffMax), STOP, CENTRE, arrival check. Every step has a time and a distance bound.
 class Homing {
  public:
-  enum class Op : uint8_t { NONE, DIR_TEST, SEEK, SET_CREEP, STOP, CENTRE, DONE, FAIL };
+  enum class Op : uint8_t { NONE, DIR_TEST, SEEK, STOP, CREEP_PLUS, CREEP_MINUS, SET_CREEP, CENTRE, DONE, FAIL };
   float hardLimit = 0.150f;      // m, nominal -X switch trip point
+  float stillRange = 0.006f;     // rad (0.34 deg): theta range that counts as "still" ...
+  float stillTime = 0.4f;        // s ... over this window (> half a swing period of 0.69 s)
+  float stillTimeout = 15.0f;    // s
   float dirTestDist = 0.004f, dirTestSpeed = 0.1f, dirTestAccel = 3.0f;
   float dirTestTime = 0.2f;      // s observed
-  float dirTestMin = 0.0105f;    // rad (0.6 deg): the swing that proves the direction
-  float seekSpeed = 0.03f, seekAccel = 0.5f, seekTimeout = 15.0f;
-  float creepSpeed = 0.005f, backoffMax = 0.015f, stepTimeout = 8.0f;
-  float centreSpeed = 0.15f, centreAccel = 1.0f, arriveTol = 0.0001f;
+  float dirTestMin = 0.0105f;    // rad (0.6 deg): the swing that proves the direction (model: 1.67 deg)
+  float moveTimeout = 1.5f;      // s: the 4 mm test move (~0.08 s) or a STOP must have finished by then
+  float seekSpeed = 0.03f, seekAccel = 0.5f;
+  float seekMaxDist = 0.33f;     // m: more than the whole travel (300 mm + switch window): then fail
+  float creepSpeed = 0.005f;
+  float clearDist = 0.003f;      // m past the point where the switch closes again, before the second touch
+  float touchTol = 0.0015f;      // m: first (fast) and second (slow) touch must agree
+  float backoffMax = 0.010f;     // m: the switch must close again within this distance
+  float centreSpeed = 0.15f, centreAccel = 1.0f, arriveTol = 0.0001f, centreTimeout = 4.0f;
 
-  // Start: returns false (why) if the sequence cannot start.
+  // Start: returns false (why) if the sequence cannot start. Needs the upright ZERO (the arm must hang).
   bool start(const Measurement& z, float hangRate, const char** why);
-  // running: the stepper still has steps queued / is moving. moveRejected: the last CENTRE moveTo failed.
-  Op update(const Measurement& z, bool running, bool moveRejected, float dt);
+  Op update(const Measurement& z, bool running, bool rejected, float dt);
   void abort() { step_ = Step::IDLE; }
   bool busy() const { return step_ != Step::IDLE; }
   const char* failReason() const { return why_; }
+  float touchGap() const { return x2_ - x1_; }  // second minus first touch [m] (STATUS / test)
 
  private:
-  enum class Step : uint8_t { IDLE, DIR_TEST, SEEK, BACKOFF, STOPPING, CENTRE };
+  enum class Step : uint8_t { IDLE, STILL, DIR_TEST, SEEK, STOP1, RELEASE1, STOP2, RETOUCH, RELEASE2, STOP3, CENTRE };
   Op fail(const char* why) { why_ = why; step_ = Step::IDLE; return Op::FAIL; }
+  Op go(Step s, Op op) { step_ = s; t_ = 0.0f; return op; }
   Step step_ = Step::IDLE;
-  float t_ = 0.0f, th0_ = 0.0f, dMin_ = 0.0f, dMax_ = 0.0f;
-  bool issued_ = false;
+  float t_ = 0.0f, th0_ = 0.0f, dMin_ = 0.0f, dMax_ = 0.0f, wMin_ = 0.0f, wMax_ = 0.0f, wT_ = 0.0f, wRef_ = 0.0f;
+  float x0_ = 0.0f, x1_ = 0.0f, x2_ = 0.0f, xr_ = 0.0f;
+  bool issued_ = false, released_ = false;
   const char* why_ = "";
 };
 
@@ -269,6 +301,7 @@ class AutoStart {
   float settle = 0.5f;      // s hanging still before the swing-up
   bool loop = false;        // demo loop: start again after "fell over"
   int maxRetries = 5;       // consecutive falls before the loop gives up
+  float initWait = 40.0f;   // s: wheel INIT waits this long for the arm to hang still (it aligns with torque)
   float goodRun = 10.0f;    // s of balance that resets the retry count
 
   void go() { step_ = Step::HANDS_OFF; t_ = 0.0f; armed_ = true; }
@@ -284,7 +317,7 @@ class AutoStart {
   Step step_ = Step::IDLE;
   float t_ = 0.0f, balanceT_ = 0.0f;
   int retries_ = 0;
-  bool armed_ = false;
+  bool armed_ = false, initIssued_ = false;
 };
 
 // True only for faults a gesture or the demo loop may clear by itself ("fell over").

@@ -88,6 +88,9 @@ def build():
     add("撞击钉-X", R.strike_screw(-1), "cart", "steel")
     for i, bp in enumerate(R.belt_plates_placed()):
         add(f"皮带压板{i + 1}", bp, "cart", "resin")
+    add("拖链连接块", R.chain_tab(), "cart", "resin")
+    for k, v in R.fasteners_moving().items():
+        add(k, v, "cart", "steel")
     # ---------------- 固定件
     st = R.env_static()
     add("2040导轨座", st["2040"], "fixed", "alu")
@@ -105,11 +108,16 @@ def build():
     add("惰轮座", R.idler_seat(), "fixed", "resin")
     add("缓冲座+X", R.damper_seat(+1), "fixed", "resin")
     add("缓冲座-X", R.damper_seat(-1), "fixed", "resin")
-    # 顶杆按“压到和墙面齐”画（stroke = DAMP_PROUD）：顶杆会被撞击钉压进去，按伸出画会在接触点以外算出假干涉。
+    # 顶杆按压到底画：顶杆会被撞击钉压进去，按伸出画会在接触点以外算出假干涉。
     # 顶杆和撞击钉的真实接触（每个 x 按实际压缩量）在 rail_v1.check 里核对。
-    add("缓冲器+X", R.damper(+1, R.DAMP_PROUD), "fixed", "steel")
-    add("缓冲器-X", R.damper(-1, R.DAMP_PROUD), "fixed", "steel")
+    # 第 4 轮：按用到的最大行程 DAMP_USE 5.8 画（顶杆端面缩进墙面 1.65，撞击钉头进墙上 Ø7 沉孔）。按 DAMP_PROUD 画时
+    # 顶杆端面和墙面齐，x = ±160 后伸臂端面贴墙就会算出和顶杆 0 间隙的假干涉。
+    add("缓冲器+X", R.damper(+1, R.DAMP_USE), "fixed", "steel")
+    add("缓冲器-X", R.damper(-1, R.DAMP_USE), "fixed", "steel")
     add("驱动座扳手通道", R.drive_seat_tool_paths(), "tool", "tool")
+    add("急停蘑菇头", R.estop_head(), "fixed", "steel")
+    for k, v in R.fasteners_static().items():
+        add(k, v, "fixed", "steel")
     add("限位凸轮+X", R.limit_cam(+1), "fixed", "resin")
     add("限位凸轮-X", R.limit_cam(-1), "fixed", "resin")
     add("F夹+X", RC.fclamp_env(RC.FC_X[1]), "fixed", "steel")
@@ -156,7 +164,11 @@ MATED = {
         # 设计接触（rail_v1.check 单独按几何规则核对）：滚轮压在凸轮上、撞击钉顶缓冲器顶杆
         ("开关滚轮+X", "限位凸轮+X"), ("开关滚轮-X", "限位凸轮-X"), ("撞击钉+X", "缓冲器+X"), ("撞击钉-X", "缓冲器-X"),
         ("开关滚轮+X", "限位开关+X"), ("开关滚轮-X", "限位开关-X"), ("撞击钉+X", "滑块转接板"), ("撞击钉-X", "滑块转接板"),
-        ("皮带压板1", "滑块转接板"), ("皮带压板2", "滑块转接板"),
+        ("皮带压板1", "滑块转接板"), ("拖链连接块", "滑块转接板"), ("驱动座盖", "急停蘑菇头"),
+        *[("皮带压板1", f"压板螺钉{x:+.0f}") for x in R.BP_SCREWS[0]], *[("滑块转接板", f"压板螺钉{x:+.0f}") for x in R.BP_SCREWS[0]],
+        *[(p, f"连接块螺钉{x:+.0f}") for x, _ in R.TAB_SCREWS for p in ("滑块转接板", "拖链连接块")],
+        *[(p, f"缓冲座螺钉{sg:+d}_{dx:.0f}") for sg in (1, -1) for dx in R.DS_SCREWS
+          for p in (f"缓冲座{'+X' if sg > 0 else '-X'}", "2040导轨座")],
         ("限位凸轮-X", "2040导轨座"), ("开关支架+X", "滑块转接板"), ("开关支架-X", "滑块转接板"), ("限位开关+X", "开关支架+X"),
         ("限位开关-X", "开关支架-X"), ("拖链固定段", "桌面"), ("拖链固定段", "驱动座"), ("F夹垫块+X", "桌面"),
         ("F夹垫块-X", "桌面"), ("F夹+X", "2040导轨座"), ("F夹-X", "2040导轨座"), ("驱动座盖", "42步进"),
@@ -184,11 +196,22 @@ def sweep(M):
 
     fixed_for = {n: mgr(groups["fixed"], n) for n in groups["cart"] + groups["rot"]}
     # 12-19 第 2 轮评审：原来只扫到 ±156。现在含开关动作区、缓冲器接触（154.2）和硬止挡前 0.1 mm（159.9）。
-    xs = list(range(-155, 156, 10)) + [s * v for s in (1, -1) for v in (148, 150, 152, 154.2, 156, 158, 159.9)]
+    # 第 3 轮评审 P1-08：两端闭区间，含硬止挡 ±160（撞击钉 ↔ 缓冲器 / 墙在 MATED 里，其余照查）
+    xs = list(range(-155, 156, 10)) + [s * v for s in (1, -1) for v in (148, 150, 152, 154.2, 156, 158, 159.9, 160)]
+    # 第 4 轮：x = ±160 时后伸臂端面贴在缓冲座墙面上 = 设计的硬止挡接触（间隙 0）。只在这两个点、只对这一对零件
+    # 改成“精确重叠体积 ≤ 0.5 mm³”判定，其余零件照常按最小间隙查。
+    wall = {160: "缓冲座+X", -160: "缓冲座-X"}
     for x in xs:
         T = trimesh.transformations.translation_matrix([x, 0, 0])
         for n in groups["cart"]:  # 小车货物 ↔ 固定件
-            d, other = fixed_for[n].min_distance_single(M[n], transform=T, return_name=True)
+            m_ = fixed_for[n]
+            if x in wall and n == "滑块转接板":
+                m_ = mgr([o for o in groups["fixed"] if o != wall[x]], n)
+                # FCL 的网格穿透深度对非凸件不可靠，用 OCC 精确求交体积（贴合 = 0，> 0.5 mm³ 算干涉，和静态检查同一标准）
+                v = PARTS[n]["shape"].val().translate(cq.Vector(x, 0, 0)).intersect(PARTS[wall[x]]["shape"].val()).Volume()
+                ok = math.isfinite(v) and v <= 0.5
+                note(n, wall[x] + "（贴墙）", 99.0 if ok else -1.0, f"x={x}, 重叠 {v:.3f} mm³")
+            d, other = m_.min_distance_single(M[n], transform=T, return_name=True)
             note(n, other, d, f"x={x}")
         cart_t = {o: T for o in groups["cart"]}
         for n in groups["rot"]:
@@ -252,11 +275,17 @@ def static_check():
             except Exception:  # noqa: BLE001  12-19 第 2 轮：求交失败 = 没验证 = 算错，不再跳过
                 bad.append((a, b, float("nan"), mated))
                 continue
+            if not math.isfinite(v):   # 第 3 轮评审 P1-08：NaN 和任何数比较都是假，原来会被放过
+                bad.append((a, b, float("nan"), mated))
+                continue
             key = frozenset((a, b))
             if key in DESIGNED_OVERLAP:
+                DESIGNED_SEEN[key] = v
                 lim = _limits().get("|".join(sorted(key)))
-                if lim is None or v <= lim:
-                    DESIGNED_SEEN[key] = v
+                if lim is None and not SETTING_LIMITS:
+                    bad.append((a, b, float("nan"), "上限表缺这一对"))   # 第 3 轮：缺键不再放行
+                    continue
+                if SETTING_LIMITS or v <= lim:
                     continue
             if v > 0.5:
                 bad.append((a, b, v, mated))
@@ -264,13 +293,28 @@ def static_check():
 
 
 DESIGNED_SEEN = {}
+SETTING_LIMITS = "--set-limits" in sys.argv
 
 
 def _limits():
+    # 第 3 轮评审 P1-08：读不到上限表不再当成“全部放行”：缺表 = 每一对都缺键 = 全部算问题（--set-limits 时除外）
     try:
-        return json.load(open(OVERLAP_LIMITS, encoding="utf-8"))
+        d = json.load(open(OVERLAP_LIMITS, encoding="utf-8"))
+        return {k: float(v) for k, v in d.items() if math.isfinite(float(v))}
     except Exception:  # noqa: BLE001
         return {}
+
+
+def rail_check_result():
+    """rail_v1.py 最近一次检查的结果文件；脚本改过（哈希对不上）或没有文件 = 未验证。"""
+    import hashlib
+    p = os.path.join(os.path.dirname(R.__file__), "rail_check.json")
+    try:
+        d = json.load(open(p))
+        cur = hashlib.sha1(open(R.__file__, "rb").read()).hexdigest()
+        return d if d.get("rail_v1_sha1") == cur else None
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def write_limits():
@@ -280,6 +324,10 @@ def write_limits():
 
 
 def report(best, static=None):
+    global RAIL_TXT
+    rc = rail_check_result()
+    RAIL_TXT = ("❌ 未验证：rail_v1.py 改过以后没重跑，或没有 rail_check.json" if rc is None else
+                f"{rc['problems']} 处问题，{rc['positions']} 个位置，脚本哈希 {rc['rail_v1_sha1'][:8]}")
     rows = sorted(((d, a, b, w) for (a, b), (d, w) in best.items()), key=lambda r: r[0])
     # 每个运动件只列最近的那个
     seen, lines = set(), []
@@ -304,15 +352,15 @@ def report(best, static=None):
     txt = ["# 整机干涉检查（真实几何，自动生成）", "",
            "由 `build_full.py` 生成：V4 外观件 + 电子舱 + 导轨打印件都用真实模型（不是包络），外购件（电机、轴承、导轨、滑块、"
            "F 夹（按开口 160、喉深 70、导杆 20 × 8 的最坏情况画）、V4 板元件、开关滚轮、RB0806 缓冲器）是按尺寸画的近似外形。"
-           "小车 x = −155…+155 每 10 mm，外加 ±148 / 150 / 152 / 154.2 / 156 / 158 / 159.9（开关动作区、缓冲器接触、硬止挡前 0.1 mm），"
-           "每个位置摆转一整圈（每 10°）。滚轮压凸轮、撞击钉压缓冲器是设计接触，按几何规则在 rail_v1.py 里核对（0 处问题）。"
-           "本来就贴在一起的配合面（轴在轴承里、零件坐在型材上……）不算。", "",
+           "小车 x = −155…+155 每 10 mm，外加 ±148 / 150 / 152 / 154.2 / 156 / 158 / 159.9 / 160（开关动作区、缓冲器接触、硬止挡前 0.1 mm 和贴墙），"
+           "每个位置摆转一整圈（每 10°）。滚轮压凸轮、撞击钉压缓冲器是设计接触，按几何规则在 rail_v1.py 里核对"
+           f"（{RAIL_TXT}）。本来就贴在一起的配合面（轴在轴承里、零件坐在型材上……）不算。", "",
            f"**结果：运动扫描 {'有 %d 处干涉' % len(bad) if bad else '没有干涉'}；静态检查 "
            f"{'有 %d 处问题' % (len(sbad) + len(solids)) if (sbad or solids) else '没有问题'}。**", "",
            "| 运动件 | 最近的零件 | 最小间隙 | 出现在 | |", "|---|---|---|---|---|"] + lines + stxt
     open(os.path.join(HERE, "整机_干涉检查.md"), "w", encoding="utf-8").write("\n".join(txt) + "\n")
     print("\n".join(txt))
-    return bad + sbad + solids
+    return bad + sbad + solids + ([("rail_v1", "未验证或有问题", 0, "")] if (rc is None or rc["problems"]) else [])
 
 
 def glb(M, x=40.0, deg=0.0):
@@ -341,6 +389,9 @@ if __name__ == "__main__":
         if "--set-limits" in sys.argv:
             write_limits()
         print("static:", st, {"|".join(sorted(k)): round(v, 1) for k, v in DESIGNED_SEEN.items()})
+        missing = [k for k in DESIGNED_OVERLAP if k not in DESIGNED_SEEN]
+        if missing and not SETTING_LIMITS:
+            print("designed overlaps not seen:", missing)
         sys.exit(1 if (st[0] or st[1]) else 0)
     M = meshes()
     print("meshed", len(M), "parts")

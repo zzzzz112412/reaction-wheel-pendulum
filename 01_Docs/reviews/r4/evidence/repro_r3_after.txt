@@ -1,0 +1,10 @@
+while open: fault=fell over permitLost=1 armed=0
+restored without a new GO: FAULT
+UNWOUND without ZERO, 2 rad/s: 0
+known after 500ms interval, both samples valid: 0
+A jog late: control loop late homed=0
+B pulse with wheel sensor lost: FAULT wheelEnable=0
+DIR_TEST running continuously after 20s: busy=0
+actual +X, initial +0 deg: 
+actual +X, initial +3 deg: 
+actual +X, initial +4 deg: 
