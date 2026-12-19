@@ -40,6 +40,7 @@ bool nextCommand(char* buf, size_t len);  // web -> loop, non-blocking
 const char* ssid();
 bool otaBusy();  // a Wi-Fi firmware upload is running: keep every output off
 void setOtaAllowed(bool ok);  // loop -> web: OTA uploads are only served while the machine is still
+void flushCommands();  // drop every command still queued (called on STOP: nothing older than it runs)
 bool takeStop();  // the phone's STOP button, outside the command queue (true once per press)
 
 }  // namespace web

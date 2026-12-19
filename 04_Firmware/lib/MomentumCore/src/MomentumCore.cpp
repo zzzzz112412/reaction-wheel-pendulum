@@ -53,11 +53,17 @@ bool Controller::hangingStill(const Measurement& z) const {
 }
 
 void Controller::trip(const char* why) {
-  if (state_ != State::FAULT) fault_ = why;  // keep the first cause
+  if (state_ != State::FAULT) {
+    fault_ = why;  // keep the first cause for the display ...
+    retryable_ = faultIsRetryable(why);
+  } else if (!faultIsRetryable(why)) {
+    retryable_ = false;  // ... but a later, worse cause decides whether anything may clear it by itself
+  }
+  // The cart position is a step count: after a fault in a cart mode, or while the cart was being driven
+  // (homing, jogging), it can no longer be trusted. Limit / permit faults unhome in every mode (supervise()).
+  if (needsCart() || state_ == State::HOMING || state_ == State::JOGGING) homed_ = false;
   state_ = State::FAULT;
-  // The cart position is a step count: after a fault in a cart mode it can no longer be trusted.
-  // (Mode A only holds the cart still; limit / permit faults unhome in every mode, see supervise().)
-  if (needsCart()) homed_ = false;
+  clearAccel();
 }
 
 // Which safety input is open right now (nullptr = all fine). Checked in every state.
@@ -88,7 +94,9 @@ bool Controller::setMode(Mode m, const Measurement& z, const char** why) {
 bool Controller::confirmUnwound(const Measurement& z, const char** why) {
   *why = "ok";
   if (!z.pivotOk) { *why = "pivot encoder not readable"; return false; }
-  if (z.zeroValid && (fabsf(wrapPi(z.theta - kPi)) > 1.31f || fabsf(z.thetaDot) > limits.hangRate)) {
+  // Third review P0-06: without ZERO the angle means nothing, and a moving arm can not be judged.
+  if (!z.zeroValid) { *why = "ZERO first (the arm position must be known)"; return false; }
+  if (fabsf(wrapPi(z.theta - kPi)) > 1.31f || fabsf(z.thetaDot) > limits.hangRate) {
     *why = "the arm must hang (within 75 deg of the bottom) and be still";
     return false;
   }
@@ -121,7 +129,8 @@ bool Controller::request(Request r, const Measurement& z, const char** why) {
       }
       state_ = State::SAFE;
       fault_ = "none";
-      permitLost_ = false;
+      permitLost_ = false;  // only here: a person's CLEAR (never the demo loop, see AutoStart)
+      retryable_ = false;
       return true;
     case Request::HOME_START:
       if (!idle) { *why = "STOP first"; return false; }
@@ -147,6 +156,7 @@ bool Controller::request(Request r, const Measurement& z, const char** why) {
       if (!idle) { *why = "STOP first"; return false; }
       if (!z.focReady || !z.wheelOk) { *why = "run INIT (wheel FOC) first"; return false; }
       if (const char* bad = inputsBad(z)) { *why = bad; return false; }
+      if (!turnsKnown_) { *why = "arm turn count unknown: UNWOUND first"; return false; }
       if (!z.zeroValid || !z.pivotOk || !hangingStill(z)) { *why = "pendulum must hang still (ZERO done)"; return false; }
       pulseReturn_ = state_;
       pulseT_ = 0.0f;
@@ -194,7 +204,7 @@ Command Controller::cartHold(const Measurement& z) const {
 }
 
 Command Controller::damp(const Measurement& z) {
-  dampT_ += limits.controlPeriod;
+  dampT_ += fmaxf(z.dt, limits.controlPeriod);  // measured period: a slow loop can not stretch the limit
   if (hangingStill(z) || dampT_ > gains.dampTimeout) {
     state_ = homed_ ? State::READY : State::SAFE;
     return Command();
@@ -216,7 +226,7 @@ Command Controller::damp(const Measurement& z) {
 }
 
 Command Controller::pulse(const Measurement& z) {
-  pulseT_ += limits.controlPeriod;
+  pulseT_ += fmaxf(z.dt, limits.controlPeriod);
   Command c;
   if (pulseT_ < limits.pulseOn) {
     c.wheelEnable = true;
@@ -232,7 +242,7 @@ Command Controller::pulse(const Measurement& z) {
 }
 
 Command Controller::swingup(const Measurement& z) {
-  swingT_ += limits.controlPeriod;
+  swingT_ += fmaxf(z.dt, limits.controlPeriod);
   if (fabsf(z.theta) < limits.catchAngle) {
     state_ = State::BALANCE;
     return balance(z);
@@ -294,6 +304,12 @@ Command Controller::balance(const Measurement& z) {
 // Arm turn counter on the raw encoder angle (ZERO / SIGNP do not touch it). A gap in the readings long
 // enough for half a turn makes the count unknown.
 void Controller::track(const Measurement& z) {
+  // A single period longer than the gap limit is a gap too, even if both readings around it are valid
+  // (third review P0-06: 500 ms between two good samples kept the count "known").
+  if (z.dt > limits.turnsLostAfter) {
+    turnsKnown_ = false;
+    haveRaw_ = false;
+  }
   if (!z.pivotOk) {
     lostT_ += z.dt;
     if (lostT_ > limits.turnsLostAfter) {
@@ -314,12 +330,11 @@ bool Controller::supervise(const Measurement& z) {
     // Homing owns the -X switch: it is SUPPOSED to open there. Everything else is a fault.
     const bool homingMinus = state_ == State::HOMING && bad == kMinusOpen;
     if (!homingMinus) {
-      if (bad == kPlusOpen) permitLost_ = true;
+      if (bad == kPlusOpen) permitLost_ = true;  // latched in every state, also when already in FAULT
       homed_ = false;
-      if (state_ != State::FAULT) {
-        trip(bad);
-        return true;
-      }
+      const bool was = state_ == State::FAULT;
+      trip(bad);  // in FAULT: keeps the first text, but makes the fault non-retryable
+      if (!was) return true;
     }
   }
   const bool running = state_ == State::SWINGUP || state_ == State::BALANCE || state_ == State::DAMPING ||
@@ -329,28 +344,51 @@ bool Controller::supervise(const Measurement& z) {
   if (running && !z.pivotOk) { trip("pivot encoder lost"); return true; }
   if (running && turnsKnown_ && fabsf(turns_) > limits.maxTurns) { trip("arm cable wound up"); return true; }
   if (running && !turnsKnown_) { trip("arm turn count lost"); return true; }
-  if (running && mode_ != Mode::B_CART && !z.wheelOk) { trip("wheel encoder lost"); return true; }
-  if (running && mode_ != Mode::B_CART && fabsf(z.omega) > limits.wheelTrip) { trip("wheel too fast"); return true; }
-  const bool cartActive = (running && needsCart()) || state_ == State::JOGGING;
+  // Wheel checks follow the wheel actually driven: also a PULSE in mode B (third review P0-06).
+  const bool wheelInUse = (running && mode_ != Mode::B_CART) || state_ == State::PULSE;
+  if (wheelInUse && !z.wheelOk) { trip("wheel encoder lost"); return true; }
+  if (wheelInUse && fabsf(z.omega) > limits.wheelTrip) { trip("wheel too fast"); return true; }
+  // Mode A drives the cart too while homed (position hold): supervise it the same way.
+  const bool cartActive = (running && (needsCart() || homed_)) || state_ == State::JOGGING;
   if (cartActive && fabsf(z.x) > limits.cartSoft + 0.002f) { trip("cart soft limit"); return true; }
-  if (cartActive) {
-    // Brake prediction (12-19 second review P1-07): the command already queued keeps accelerating the cart for
-    // cartLatency, THEN the brake ramp starts. Position and speed at the end of the latency, then v^2 / 2a.
-    const float L = limits.cartLatency;
-    const float vL = clampf(z.xDot + lastAccel_ * L, -limits.cartSpeed, limits.cartSpeed);
-    const float xL = z.x + 0.5f * (z.xDot + vL) * L;
-    if (fabsf(xL + vL * fabsf(vL) / (2.0f * limits.brakeAccel)) > limits.cartStop - limits.cartMargin) {
-      trip("cart would overrun the end");
-      return true;
-    }
+  if (cartActive && brakeEnd(z) > limits.cartStop - limits.cartMargin) {
+    trip("cart would overrun the end");
+    return true;
   }
   return false;
+}
+
+void Controller::pushAccel(float a) {
+  if (histN_ == kQ) {
+    for (int i = 1; i < kQ; ++i) accelHist_[i - 1] = accelHist_[i];
+    --histN_;
+  }
+  accelHist_[histN_++] = a;
+}
+
+// Where the cart stops at the latest (|x|): every command issued within the last cartLatency is still in the
+// step queue and runs first, in the order issued, one control period each (speed-limited); then the brake ramp.
+// Third review P0-07: the old prediction applied only the newest command for the whole latency.
+float Controller::brakeEnd(const Measurement& z) const {
+  const int n = static_cast<int>(limits.cartLatency / limits.controlPeriod + 0.5f);
+  float v = z.xDot, x = z.x;
+  const float T = limits.controlPeriod;
+  for (int k = 0; k < n; ++k) {
+    // Fewer than n commands so far: the oldest one known stands in for the missing ones (conservative:
+    // moveByAcceleration keeps an acceleration until the next command).
+    const int i = histN_ - n + k;
+    const float a = histN_ == 0 ? 0.0f : accelHist_[i < 0 ? 0 : i];
+    const float v1 = clampf(v + a * T, -limits.cartSpeed, limits.cartSpeed);
+    x += 0.5f * (v + v1) * T;
+    v = v1;
+  }
+  return fabsf(x + v * fabsf(v) / (2.0f * limits.brakeAccel));
 }
 
 Command Controller::step(const Measurement& z) {
   track(z);
   if (supervise(z)) {
-    lastAccel_ = 0.0f;
+    clearAccel();
     return Command();
   }
   Command c;
@@ -359,13 +397,14 @@ Command Controller::step(const Measurement& z) {
     case State::BALANCE: c = balance(z); break;
     case State::DAMPING: c = damp(z); break;
     case State::PULSE: c = pulse(z); break;
-    default: lastAccel_ = 0.0f; return Command();  // SAFE, READY, FAULT, HOMING, JOGGING: the hardware layer owns it
+    default: clearAccel(); return Command();  // SAFE, READY, FAULT, HOMING, JOGGING: the hardware layer owns it
   }
   // Never push further out past the speed limit.
   if ((z.xDot >= limits.cartSpeed && c.cartAccel > 0.0f) || (z.xDot <= -limits.cartSpeed && c.cartAccel < 0.0f)) {
     c.cartAccel = 0.0f;
   }
-  lastAccel_ = c.cartEnable ? c.cartAccel : 0.0f;
+  if (c.cartEnable) pushAccel(c.cartAccel);
+  else clearAccel();  // cartStop(): the brake ramp replaces the queue
   return c;
 }
 
@@ -375,58 +414,102 @@ bool Homing::start(const Measurement& z, float hangRate, const char** why) {
   if (!z.minusOk) { *why = "-X switch already open: press the E-stop, push the cart to the middle by hand"; return false; }
   if (!z.plusOk) { *why = "+X switch open / E-stop / 24 V off"; return false; }
   if (!z.pivotOk) { *why = "pivot encoder not readable (needed for the direction test)"; return false; }
-  if (fabsf(z.thetaDot) > hangRate) { *why = "let the arm hang still first (direction test)"; return false; }
-  step_ = Step::DIR_TEST;
-  t_ = 0.0f;
-  th0_ = z.theta;
-  dMin_ = dMax_ = 0.0f;
-  issued_ = false;
+  if (!z.zeroValid) { *why = "ZERO first (the direction test needs the arm hanging)"; return false; }
+  if (fabsf(wrapPi(z.theta - kPi)) > 0.26f || fabsf(z.thetaDot) > hangRate) {
+    *why = "let the arm hang (within 15 deg of the bottom) first";
+    return false;
+  }
+  step_ = Step::STILL;
+  t_ = wT_ = 0.0f;
+  wMin_ = wMax_ = z.theta;
+  x0_ = z.x;
+  released_ = issued_ = false;
   return true;
 }
 
-Homing::Op Homing::update(const Measurement& z, bool running, bool moveRejected, float dt) {
+Homing::Op Homing::update(const Measurement& z, bool running, bool rejected, float dt) {
+  if (step_ == Step::IDLE) return Op::NONE;
   t_ += dt;
   if (!z.plusOk) return fail("+X switch / E-stop opened while homing");
+  if (rejected) return fail("the stepper refused a homing move");
+  if (step_ != Step::STILL && step_ != Step::DIR_TEST && fabsf(z.x - x0_) > seekMaxDist)
+    return fail("homing moved further than the whole rail: switch or wiring fault");
   switch (step_) {
     case Step::IDLE:
       return Op::NONE;
+    case Step::STILL: {
+      // A residual swing turns round with zero speed too (third review P0-02: +3 deg passed the old test).
+      // Wait until theta stays inside stillRange for stillTime (> half a period): amplitude < 0.17 deg.
+      if (!z.pivotOk) return fail("pivot encoder lost before the direction test");
+      if (!z.minusOk) return fail("-X switch opened before the direction test");
+      if (z.theta < wMin_) wMin_ = z.theta;
+      if (z.theta > wMax_) wMax_ = z.theta;
+      if (wMax_ - wMin_ > stillRange) { wMin_ = wMax_ = z.theta; wT_ = 0.0f; }
+      wT_ += dt;
+      if (wT_ >= stillTime) {
+        th0_ = 0.5f * (wMin_ + wMax_);
+        dMin_ = dMax_ = 0.0f;
+        x0_ = z.x;
+        return go(Step::DIR_TEST, Op::DIR_TEST);
+      }
+      if (t_ > stillTimeout) return fail("the arm keeps swinging: hold it still for a moment, then HOME again");
+      return Op::NONE;
+    }
     case Step::DIR_TEST: {
-      if (!issued_) { issued_ = true; t_ = 0.0f; return Op::DIR_TEST; }
       if (!z.minusOk) return fail("-X switch opened during the direction test: start nearer the middle");
       if (!z.pivotOk) return fail("pivot encoder lost during the direction test");
       const float d = wrapPi(z.theta - th0_);
       if (d < dMin_) dMin_ = d;
       if (d > dMax_) dMax_ = d;
-      if (t_ < dirTestTime || running) return Op::NONE;
+      if (running) return t_ > moveTimeout ? fail("the 4 mm test move did not finish") : Op::NONE;
+      if (t_ < dirTestTime) return Op::NONE;
       // Accelerating towards -X swings the hanging bob towards +X: theta goes DOWN first.
       if (dMin_ <= -dirTestMin && -dMin_ > 2.0f * dMax_) {
-        step_ = Step::SEEK;
-        t_ = 0.0f;
-        return Op::SEEK;
+        x0_ = z.x;
+        return go(Step::SEEK, Op::SEEK);
       }
       if (dMax_ >= dirTestMin && dMax_ > 2.0f * -dMin_)
         return fail("cart moved towards +X (or the pivot sign is wrong): check SIGNP, then SIGNX");
       return fail("direction test: no clear swing. Let the arm hang free and still, then HOME again");
     }
-    case Step::SEEK:
-      if (!z.minusOk) { step_ = Step::BACKOFF; t_ = 0.0f; return Op::SET_CREEP; }
-      if (t_ > seekTimeout) return fail("no -X switch within 15 s");
+    case Step::SEEK:  // first touch, fast
+      if (!z.minusOk) { x1_ = z.x; return go(Step::STOP1, Op::STOP); }
+      if (t_ > seekMaxDist / seekSpeed + 3.0f) return fail("no -X switch found");
       return Op::NONE;
-    case Step::BACKOFF:
-      if (z.minusOk) { step_ = Step::STOPPING; t_ = 0.0f; return Op::STOP; }
-      if (t_ > stepTimeout || z.x > -hardLimit + backoffMax) return fail("-X switch did not close again");
+    case Step::STOP1:
+      if (running) return t_ > moveTimeout ? fail("stepper did not stop") : Op::NONE;
+      if (z.minusOk) return fail("-X switch closed again by itself: loose wire?");
+      return go(Step::RELEASE1, Op::CREEP_PLUS);
+    case Step::RELEASE1:  // creep back until the switch closes, then clearDist further
+      if (z.minusOk && !released_) { released_ = true; xr_ = z.x; }
+      if (!z.minusOk && released_) return fail("-X switch flickers: check its wire");
+      if (!released_ && z.x - x1_ > backoffMax + 0.010f) return fail("-X switch did not close again");
+      if (released_ && z.x >= xr_ + clearDist) return go(Step::STOP2, Op::STOP);
+      if (t_ > (backoffMax + 0.010f + clearDist) / creepSpeed + 3.0f) return fail("back-off timed out");
       return Op::NONE;
-    case Step::STOPPING:
+    case Step::STOP2:
+      if (running) return t_ > moveTimeout ? fail("stepper did not stop") : Op::NONE;
+      return go(Step::RETOUCH, Op::CREEP_MINUS);
+    case Step::RETOUCH:  // second touch, slow: must agree with the first one
+      if (!z.minusOk) {
+        x2_ = z.x;
+        if (fabsf(x2_ - x1_) > touchTol) return fail("the two touches of the -X switch disagree: loose wire or switch?");
+        return go(Step::RELEASE2, Op::SET_CREEP);
+      }
+      if (t_ > (clearDist + touchTol + 0.005f) / creepSpeed + 3.0f) return fail("second touch of the -X switch not found");
+      return Op::NONE;
+    case Step::RELEASE2:  // position is now -hardLimit at the slow edge; creep off it
+      if (z.minusOk) return go(Step::STOP3, Op::STOP);
+      if (z.x > -hardLimit + backoffMax || t_ > backoffMax / creepSpeed + 3.0f) return fail("-X switch did not close again");
+      return Op::NONE;
+    case Step::STOP3:
       if (!z.minusOk) return fail("-X switch opened again");
-      if (running) return t_ > stepTimeout ? fail("stepper did not stop") : Op::NONE;
-      step_ = Step::CENTRE;
-      t_ = 0.0f;
+      if (running) return t_ > moveTimeout ? fail("stepper did not stop") : Op::NONE;
       issued_ = false;
-      return Op::CENTRE;
+      return go(Step::CENTRE, Op::CENTRE);
     case Step::CENTRE:
-      if (moveRejected) return fail("stepper refused the move to the centre");
       if (!z.minusOk) return fail("-X switch opened while centring");
-      if (t_ > stepTimeout) return fail("centring timed out");
+      if (t_ > centreTimeout) return fail("centring timed out");
       if (running) return Op::NONE;
       if (fabsf(z.x) > arriveTol) return fail("cart stopped short of the centre");
       step_ = Step::IDLE;
@@ -483,9 +566,15 @@ AutoAction AutoStart::update(Controller& c, const Measurement& z, float dt) {
     disarm();
     return AutoAction::GAVE_UP;
   };
+  // Third review P0-01: a lost stop permit (E-stop, 24 V off) ends the chain and the demo loop for good,
+  // whatever the state or the first fault was. Only a new GO / SWING after a manual CLEAR starts again.
+  if (c.permitLost()) {
+    if (armed_ || step_ != Step::IDLE) return giveUp();
+    return AutoAction::NONE;
+  }
   switch (step_) {
     case Step::IDLE:
-      if (loop && armed_ && c.state() == State::FAULT && faultIsRetryable(c.fault())) {
+      if (loop && armed_ && c.faultRetryable() && !c.permitLost()) {
         if (retries_ >= maxRetries) return giveUp();
         ++retries_;
         step_ = Step::HANDS_OFF;
@@ -501,13 +590,22 @@ AutoAction AutoStart::update(Controller& c, const Measurement& z, float dt) {
       if (t_ < handsOff) return AutoAction::NONE;
       // Only a plain fall may be cleared by a gesture / the demo loop. Limit, overrun, overspeed,
       // encoder and homing faults need CLEAR from the phone or serial (a person looks first).
-      if (c.state() == State::FAULT && !faultIsRetryable(c.fault())) return giveUp();
+      if (c.state() == State::FAULT && !c.faultRetryable()) return giveUp();
       if (!c.request(Request::CLEAR, z, &why)) return giveUp();
       step_ = Step::INIT;
-      if (wheel && !z.focReady) return AutoAction::DO_INIT;
+      t_ = 0.0f;
+      initIssued_ = false;
       return AutoAction::NONE;
     case Step::INIT:
-      if (wheel && !z.focReady) return giveUp();  // INIT failed
+      if (wheel && !z.focReady) {
+        if (initIssued_) return giveUp();  // INIT failed
+        // The wheel aligns with torque: only with the arm hanging still (third review P0-06). Wait for it.
+        t_ += dt;
+        if (!z.zeroValid || !z.pivotOk || t_ > initWait) return giveUp();
+        if (!c.hangingStill(z)) return AutoAction::NONE;
+        initIssued_ = true;
+        return AutoAction::DO_INIT;
+      }
       step_ = Step::HOME;
       if (cart && !c.homed()) {
         if (!c.request(Request::HOME_START, z, &why)) return giveUp();

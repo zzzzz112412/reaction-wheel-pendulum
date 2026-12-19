@@ -52,15 +52,21 @@ def main():
     kB0 = np.array([[-51.2, -5.3, -64.1, -23.8]])
     kC0 = np.array([[-38.88, -4.751, 41.88, -26.32, -0.1779], [-71.29, -6.772, -156.0, -40.3, -0.1553]])
     (kB, rB), (kC, rC) = cs.gains("B", start=kB0), cs.gains("C", start=kC0)
+    # 12-19 第 3 轮评审：公布值（4 位有效数字）就是固件值，最坏模按公布值重算，不再报优化器内部值
+    r4 = lambda a: np.array([[float(f"{v:.4g}") for v in row] for row in np.atleast_2d(a)])
+    worst = lambda m, K: max(cs.delayed_radius(m, K, n) for n in cs.ROBUST_DELAYS)
+    kB, kC = r4(kB), r4(kC)
+    rB, rC = worst("B", kB), worst("C", kC)
+    rB30, rC30 = cs.delayed_radius("B", kB, 15), cs.delayed_radius("C", kC, 15)
     kB = kB[0]
     cs.FW_GAINS = {"B": np.array([kB]), "C": kC}
     k = gains[85][0]
     out += ["", "固件写法（MomentumCore.h，弧度制）：", "", "```",
             f"kA = {{{k[0]*57.29578:.2f}f, {k[1]*57.29578:.3f}f, {k[2]:.4f}f}}",
-            "kB = {" + ", ".join(f"{v:.1f}f" for v in kB) + "}",
+            "kB = {" + ", ".join(f"{v:.4g}f" for v in kB) + "}",
             "kC = {{" + ", ".join(f"{v:.4g}f" for v in kC[0]) + "}, {" + ", ".join(f"{v:.4g}f" for v in kC[1]) + "}}",
             f"mgl = {d.mgl:.4f}f, jp = {d.J_p:.4e}f", "```", "",
-            f"0–24 ms 小车延时（含 θ' 滤波、模式 C 含 10 ms 飞轮速度滤波）最坏特征值模：B {rB:.4f}，C {rC:.4f}（< 1 稳定）。", "", "| Ø85 模式 | 起摆接住 | 小车最远 | 抗推 100°/s |", "|---|---|---|---|"]
+            f"0–24 ms 小车延时（含 θ' 滤波、模式 C 含 10 ms 飞轮速度滤波）最坏特征值模（按上面公布的 4 位有效数字值算）：B {rB:.6f}，C {rC:.6f}（< 1 稳定）；30 ms 时 B {rB30:.6f}，C {rC30:.6f}。", "", "| Ø85 模式 | 起摆接住 | 小车最远 | 抗推 100°/s |", "|---|---|---|---|"]
     for mode in ("B", "C"):
         r = cs.simulate(mode)
         rp = cs.simulate(mode, start_deg=0.0, push_at=2.0, push_dps=100.0, t_max=5.0)
@@ -70,14 +76,16 @@ def main():
     # 12-19 第 2 轮评审：换 Ø100 保险飞轮时 B/C 增益和 mgl/jp 也要换（不只 kA）。从 Ø85 的结果出发再优化一次。
     d100, _, _ = design(100)
     cs.MGL, cs.JP, cs.IW, cs.ML, cs.M_PEND = d100.mgl, d100.J_p, d100.I_w, d100.sum_ml, d100.m_rot
-    (kB1, rB1), (kC1, rC1) = cs.gains("B", start=np.array([kB])), cs.gains("C", start=kC)
+    (kB1, _), (kC1, _) = cs.gains("B", start=np.array([kB])), cs.gains("C", start=kC)
+    kB1, kC1 = r4(kB1), r4(kC1)
+    rB1, rC1 = worst("B", kB1), worst("C", kC1)
     k1 = gains[100][0]
-    out += ["", "## 换 Ø100 飞轮时要改的全部参数（手机“调参”或 SET，改完 SAVEGAINS）", "", "```",
+    out += ["", "## Ø100 飞轮的整套参数（固件内置，手机“装的是 Ø100 飞轮”或串口 WHEEL 100 一次切换，不要逐个 SET）", "", "```",
             f"kA = {{{k1[0]*57.29578:.2f}f, {k1[1]*57.29578:.3f}f, {k1[2]:.4f}f}}",
-            "kB = {" + ", ".join(f"{v:.1f}f" for v in kB1[0]) + "}",
+            "kB = {" + ", ".join(f"{v:.4g}f" for v in kB1[0]) + "}",
             "kC = {{" + ", ".join(f"{v:.4g}f" for v in kC1[0]) + "}, {" + ", ".join(f"{v:.4g}f" for v in kC1[1]) + "}}",
             f"mgl = {d100.mgl:.4f}f, jp = {d100.J_p:.4e}f", "```", "",
-            f"Ø100 的 0–24 ms 最坏特征值模：B {rB1:.4f}，C {rC1:.4f}。起摆电压 swingVolt 6.5 V 不用改（Ø100 起摆更快）。"]
+            f"Ø100 的 0–24 ms 最坏特征值模（按公布值）：B {rB1:.6f}，C {rC1:.6f}。固件里是整套切换：`WHEEL 100`（只在静止时，存 flash，换轮后旧的已存调参作废）。起摆电压 swingVolt 6.5 V 不用改（Ø100 起摆更快）。"]
     cs.MGL, cs.JP, cs.IW, cs.ML, cs.M_PEND = d.mgl, d.J_p, d.I_w, d.sum_ml, d.m_rot
     txt = "\n".join(out) + "\n"
     Path(__file__).with_name("flywheel_small_results.md").write_text(txt, encoding="utf-8")

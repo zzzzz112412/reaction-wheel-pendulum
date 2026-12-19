@@ -421,12 +421,15 @@ int main() {
   }
   {  // homing sequence (host-side stepper + pendulum)
     struct Bench { double x = 0, v = 0, target = 0; enum { IDLE, MOVE, RUN } mode = IDLE; double speed = 0, accel = 0; int dir = 0; };
-    auto runHome = [&](double xStart, int dirSign, bool estopMidway, const char** failWhy) {
-      Controller c; Homing h; Bench b; Plant p{M_PI};
+    // th0Deg: arm offset from straight down at the start (released from rest). flickerAt: the -X input reads
+    // open for 6 ms at this time (loose wire). stuck: the stepper never reports "stopped".
+    auto runHome = [&](double xStart, int dirSign, bool estopMidway, const char** failWhy, double th0Deg = 0,
+                       double flickerAt = -1, bool stuck = false) {
+      Controller c; Homing h; Bench b; Plant p{M_PI + th0Deg * M_PI / 180};
       Measurement z; z.zeroValid = z.pivotOk = z.focReady = z.wheelOk = true; z.cartPresent = true;
       const char* why;
       b.x = xStart;
-      double prev = M_PI, rate = 0;
+      double prev = std::round(std::remainder(p.th, 2 * M_PI) / Q) * Q, rate = 0;
       auto meas = [&]() {
         double m = std::round(std::remainder(p.th, 2 * M_PI) / Q) * Q;
         double raw = std::remainder(m - prev, 2 * M_PI) / TS; rate += 0.3 * (raw - rate); prev = m;
@@ -440,17 +443,20 @@ int main() {
       if (!c.request(Request::HOME_START, z, &why) || !h.start(z, c.limits.hangRate, &why)) { *failWhy = why; return false; }
       double offset = 0;  // controller position = b.x + offset (step counter)
       bool rejected = false;
-      for (double t = 0; t < 30; t += TS) {
-        if (estopMidway && t > 1.0) z.plusOk = false;
+      for (double t = 0; t < 60; t += TS) {
+        if (estopMidway && t > 2.0) z.plusOk = false;
+        if (flickerAt > 0 && t > flickerAt && t < flickerAt + 0.006) z.minusOk = false;
         Command cmd = c.step(z);
         (void)cmd;
         if (c.state() == State::FAULT) { *failWhy = c.fault(); return false; }
         z.x = b.x + offset;
-        Homing::Op op = h.update(z, b.mode != Bench::IDLE, rejected, TS);
+        Homing::Op op = h.update(z, stuck || b.mode != Bench::IDLE, rejected, TS);
         switch (op) {
           case Homing::Op::DIR_TEST: b.mode = Bench::MOVE; b.target = b.x - dirSign * h.dirTestDist; b.speed = h.dirTestSpeed; b.accel = h.dirTestAccel; break;
           case Homing::Op::SEEK: b.mode = Bench::RUN; b.dir = -dirSign; b.speed = h.seekSpeed; b.accel = h.seekAccel; break;
-          case Homing::Op::SET_CREEP: offset = -0.150 - b.x; b.v = 0; b.mode = Bench::RUN; b.dir = dirSign; b.speed = h.creepSpeed; break;
+          case Homing::Op::CREEP_PLUS: b.mode = Bench::RUN; b.dir = dirSign; b.speed = h.creepSpeed; b.accel = h.seekAccel; break;
+          case Homing::Op::CREEP_MINUS: b.mode = Bench::RUN; b.dir = -dirSign; b.speed = h.creepSpeed; b.accel = h.seekAccel; break;
+          case Homing::Op::SET_CREEP: offset = -0.150 - b.x; b.v = 0; b.mode = Bench::RUN; b.dir = dirSign; b.speed = h.creepSpeed; b.accel = h.seekAccel; break;
           case Homing::Op::STOP: b.mode = Bench::IDLE; b.v = 0; break;
           case Homing::Op::CENTRE: b.mode = Bench::MOVE; b.target = 0 - offset; b.speed = h.centreSpeed; b.accel = h.centreAccel; break;
           case Homing::Op::DONE: c.request(Request::HOME_DONE, z, &why); *failWhy = "done"; return c.homed() && std::fabs(b.x + offset) < 1e-4;
@@ -499,6 +505,30 @@ int main() {
     ok = runHome(-0.151, +1, false, &why);
     std::printf("  start on the -X switch: %s (%s)\n", ok ? "done" : "refused", why);
     check(!ok, "HOME refused when the -X switch is already open");
+    // Third review P0-02: a residual swing of 3-4 deg let a REVERSED direction pass the old test.
+    bool allRefused = true, allDone = true;
+    for (double off : {-4.0, -3.0, -1.5, 1.5, 3.0, 4.0, 8.0}) {
+      const char* w = "";
+      const bool rev = runHome(0.02, -1, false, &w, off);
+      const bool fwd = runHome(0.02, +1, false, &why, off);
+      std::printf("  start swinging %+.1f deg: DIR reversed -> %s (%s); correct -> %s\n", off, rev ? "PASSED" : "refused", w,
+                  fwd ? "done" : why);
+      allRefused = allRefused && !rev && std::string(w).find("towards +X") != std::string::npos;
+      allDone = allDone && fwd;
+    }
+    check(allRefused, "HOME: reversed DIR refused for every starting swing up to 8 deg (stillness gate)");
+    check(allDone, "HOME: correct DIR completes after the arm settles, for every starting swing up to 8 deg");
+    ok = runHome(0.02, +1, false, &why, 0, 1.0);
+    std::printf("  -X input flickers 6 ms in mid-seek: %s (%s)\n", ok ? "done" : "stopped", why);
+    check(!ok, "HOME: a short -X wire break in mid-seek is not taken for the switch (two touches must agree)");
+    ok = runHome(0.02, +1, false, &why, 0, -1, true);
+    std::printf("  stepper never reports stopped: %s (%s)\n", ok ? "done" : "stopped", why);
+    check(!ok && std::string(why).find("did not finish") != std::string::npos, "HOME: a test move that never ends fails (no endless busy)");
+    {
+      Homing h; Measurement z; const char* w;
+      z.zeroValid = false; z.pivotOk = true; z.theta = M_PI;
+      check(!h.start(z, 0.35f, &w), "HOME refused without ZERO");
+    }
   }
   {  // JOG, PULSE, loop-late, swing timeout, STOP disarms the demo loop
     Controller c; Measurement z; const char* why;
@@ -536,6 +566,96 @@ int main() {
     check(a.busy(), "demo loop restarts after a fall while armed");
     a.disarm(); a.update(f, y, TS);
     check(!a.busy() && !a.armed(), "STOP disarms: no restart after the fall");
+  }
+  {  // third external review (12-19) regressions, cases from the reviewer's repro_r3.cpp
+    auto ok = []() { Measurement z; z.theta = M_PI; z.pivotOk = z.zeroValid = z.focReady = z.wheelOk = true; return z; };
+    const char* why = "";
+    {  // P0-01: fall, then the permit opens and comes back: never a restart without a person
+      Controller c; AutoStart a; Measurement z = ok();
+      c.confirmUnwound(z, &why);
+      c.request(Request::HOME_START, z, &why); c.request(Request::HOME_DONE, z, &why);
+      c.request(Request::SWING, z, &why);
+      z.theta = 0; c.step(z); z.theta = 1; c.step(z);  // balance, then fell over
+      a.loop = true; a.arm(); a.update(c, z, TS);
+      z.theta = M_PI;
+      bool armedWhileOpen = true;
+      for (int i = 0; i < 3000; ++i) {
+        z.plusOk = i >= 100;
+        c.step(z);
+        a.update(c, z, TS);
+        if (i == 99) armedWhileOpen = a.armed();
+      }
+      std::printf("  fall + permit lost 0.2 s + restored, 6 s later: %s, fault %s, loop %s\n", stateName(c.state()), c.fault(),
+                  a.armed() ? "armed" : "off");
+      check(c.state() == State::FAULT && c.permitLost() && !c.faultRetryable() && !a.armed() && !armedWhileOpen,
+            "fall, then E-stop, then release: stays in FAULT, demo loop disarmed (no swing-up without a person)");
+      a.go();
+      for (int i = 0; i < 1000; ++i) { c.step(z); a.update(c, z, TS); }
+      check(c.state() == State::FAULT, "even a GO does nothing until a manual CLEAR after a lost permit");
+      check(c.request(Request::CLEAR, z, &why) && c.state() == State::SAFE && !c.permitLost(),
+            "manual CLEAR ends the latch and leaves everything off (SAFE, not homed)");
+      check(!c.homed(), "HOME is invalid after the permit was lost");
+    }
+    {  // a second, non-retryable cause while already in FAULT (here the -X wire) also stops the loop
+      Controller c; AutoStart a; Measurement z = ok();
+      c.confirmUnwound(z, &why);
+      c.request(Request::HOME_START, z, &why); c.request(Request::HOME_DONE, z, &why);
+      c.trip("fell over"); a.loop = true; a.arm();
+      z.minusOk = false; c.step(z); z.minusOk = true;
+      a.update(c, z, TS);
+      check(!c.faultRetryable() && !a.busy(), "fell over + -X opened afterwards: not retryable, no restart");
+    }
+    {  // P0-06: UNWOUND needs ZERO and a still arm; a 0.5 s period makes the count unknown
+      Controller c; Measurement z = ok();
+      z.zeroValid = false; z.theta = 0; z.thetaDot = 2;
+      check(!c.confirmUnwound(z, &why), "UNWOUND refused without ZERO");
+      z = ok(); z.thetaDot = 2;
+      check(!c.confirmUnwound(z, &why), "UNWOUND refused while the arm moves (2 rad/s)");
+      z = ok(); c.confirmUnwound(z, &why); c.step(z); z.dt = 0.5f; c.step(z);
+      check(!c.turnsKnown(), "a 500 ms gap between two valid readings makes the turn count unknown");
+    }
+    {  // P0-06: a late loop while jogging in mode A invalidates HOME
+      Controller c; Measurement z = ok(); z.cartPresent = true;
+      c.confirmUnwound(z, &why);
+      c.request(Request::HOME_START, z, &why); c.request(Request::HOME_DONE, z, &why);
+      c.request(Request::JOG, z, &why); z.dt = 0.012f; c.step(z);
+      check(c.state() == State::FAULT && !c.homed(), "mode A: a fault while jogging invalidates HOME");
+    }
+    {  // P0-06: PULSE in mode B is supervised like any wheel use; refused with the turn count unknown
+      Controller c; Measurement z = ok();
+      c.setMode(Mode::B_CART, z, &why); c.setPulseVolt(2);
+      check(!c.request(Request::PULSE, z, &why), "PULSE refused while the arm turn count is unknown");
+      c.confirmUnwound(z, &why);
+      c.request(Request::PULSE, z, &why);
+      z.wheelOk = false;
+      Command u = c.step(z);
+      check(c.state() == State::FAULT && !u.wheelEnable, "mode B PULSE with the wheel sensor lost: fault, wheel off");
+    }
+    {  // P0-06: the swing-up limit runs on the measured period (6 ms periods: still 15 s, not 45 s)
+      Controller c; Measurement z = ok(); c.confirmUnwound(z, &why);
+      c.limits.lateTrip = 0.010f;  // let 6 ms through to see the timer
+      c.request(Request::SWING, z, &why);
+      z.dt = 0.006f; int n = 0;
+      while (c.state() == State::SWINGUP && n < 10000) { c.step(z); ++n; }
+      std::printf("  swing-up timer with 6 ms periods: fault after %.1f s\n", n * 0.006);
+      check(c.state() == State::FAULT && n * 0.006 < 15.1, "swing-up time limit counts real time");
+    }
+    {  // P0-07: queued commands are played back in order (reviewer's 4 x +15 then -15 at 128 mm, 0.55 m/s)
+      auto endAfter = [&](float a4, float a1) {
+        Controller k; Measurement q = ok(); q.cartPresent = true;
+        k.confirmUnwound(q, &why); k.setMode(Mode::B_CART, q, &why);
+        k.request(Request::HOME_START, q, &why); k.request(Request::HOME_DONE, q, &why);
+        q.theta = 0; k.request(Request::ARM, q, &why);
+        // drive the history with theta so that u = -kB0 * theta = a (kB0 < 0, clamp 15)
+        for (int i = 0; i < 5; ++i) { q.theta = (i < 4 ? a4 : a1) / 15.0f * 0.4f; k.step(q); }
+        q.theta = 0; q.x = 0.128f; q.xDot = 0.55f;
+        k.step(q);
+        return k.state() == State::FAULT;
+      };
+      const bool mixed = endAfter(+15, -15), allBack = endAfter(-15, -15);
+      std::printf("  128 mm, 0.55 m/s, queue 4x(+15) then -15: trips %d; 5x(-15): trips %d\n", mixed, allBack);
+      check(mixed && !allBack, "brake prediction plays back the whole queue, not only the last command");
+    }
   }
   std::printf(fails ? "\n%d FAILED\n" : "\nall passed\n", fails);
   return fails ? 1 : 0;
