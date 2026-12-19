@@ -351,12 +351,12 @@ def report(best, static=None):
         for k, v in DESIGNED_OVERLAP.items()]
     txt = ["# 整机干涉检查（真实几何，自动生成）", "",
            "由 `build_full.py` 生成：V4 外观件 + 电子舱 + 导轨打印件都用真实模型（不是包络），外购件（电机、轴承、导轨、滑块、"
-           "F 夹（按开口 160、喉深 70、导杆 20 × 8 的最坏情况画）、V4 板元件、开关滚轮、RB0806 缓冲器）是按尺寸画的近似外形。"
+           "F 夹（采购开口 200，装夹状态按喉深 70、导杆 20 × 8 近似）、V4 板元件、开关滚轮、RB0806 缓冲器）是按尺寸画的近似外形。"
            "小车 x = −155…+155 每 10 mm，外加 ±148 / 150 / 152 / 154.2 / 156 / 158 / 159.9 / 160（开关动作区、缓冲器接触、硬止挡前 0.1 mm 和贴墙），"
            "每个位置摆转一整圈（每 10°）。滚轮压凸轮、撞击钉压缓冲器是设计接触，按几何规则在 rail_v1.py 里核对"
            f"（{RAIL_TXT}）。本来就贴在一起的配合面（轴在轴承里、零件坐在型材上……）不算。", "",
            f"**结果：运动扫描 {'有 %d 处干涉' % len(bad) if bad else '没有干涉'}；静态检查 "
-           f"{'有 %d 处问题' % (len(sbad) + len(solids)) if (sbad or solids) else '没有问题'}。**", "",
+           f"{'有 %d 处问题' % (len(sbad) + len(solids)) if (sbad or solids) else '没有问题'}。导轨另检{'未通过或缺少记录' if rc is None or rc['problems'] else '通过'}。**", "",
            "| 运动件 | 最近的零件 | 最小间隙 | 出现在 | |", "|---|---|---|---|---|"] + lines + stxt
     open(os.path.join(HERE, "整机_干涉检查.md"), "w", encoding="utf-8").write("\n".join(txt) + "\n")
     print("\n".join(txt))
