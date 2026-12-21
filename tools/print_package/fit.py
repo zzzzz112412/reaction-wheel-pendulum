@@ -40,6 +40,11 @@ def fasteners():
         print("C05 Z", hits)
         if len(hits) != 4 or not np.allclose(hits, [-56.6,-52,-32,-27.4], atol=0.01):
             raise ValueError("C05 立耳变化")
+    # 12-21: strike-pin holes (M3x8 button) must be 10 deep from both arm end faces, on the delivered v2 plate.
+    strike = line_hits("小车转接板_v2.stl", 0, (0, -48.5, -67.5))
+    print("C05 撞击钉孔 X", strike)
+    if not (np.isclose(strike, -20).any() and np.isclose(strike, -16).any()) or np.isclose(strike, -22).any() or np.isclose(strike, -14).any():
+        raise ValueError("C05 撞击钉孔深不是 10")
     for name, length, thickness, shim in (("C23",12,6.6,0), ("C05",10,4.6,0), ("6.6 mm",12,6.6,0)):
         depth = length-thickness-shim
         if not 5 <= depth <= 5.8:
