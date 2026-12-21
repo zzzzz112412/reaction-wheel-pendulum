@@ -514,7 +514,7 @@ LEAF_Z = (-33.5, -27.5)           # 弹片宽 6
 LEAF_ZC = (LEAF_Z[0] + LEAF_Z[1]) / 2
 LEAF_STOP = 2.2                   # 弹片尖上面的小凸台到转接板底面
 WALL_Y = (-60.0, -54.0)
-WALL_Z = (-34.5, -27.5)           # 7 mm 厚：2 × M2×12 内六角 + M2 平垫（穿开关 6.4，自攻进墙 Ø1.6 底孔 5.6；12-21 统一螺丝，原 M2.3 自攻）
+WALL_Z = (-34.5, -27.5)           # 7 mm 厚：2 × M2.3×12 自攻钉 + 平垫（穿开关 6.4，进墙 5.6；欧姆龙手册指定 M2.3，12-21 统一螺丝时保留）
 ROOT_IN, ROOT_OUT = 22.0, 8.0     # 根部座子：开关里端往里 8…22 mm
 
 
@@ -544,8 +544,8 @@ def trip_window():
 
 
 def switch_bracket(sign: int):
-    """开关支架（打印件，侧放打印：弹片在层平面里弯）。2 × M3×8 从下面拧进转接板底面；开关用 2 × M2×12 内六角 + M2 平垫
-    （12-21 统一螺丝：欧姆龙推荐 M2.3，这里用和飞轮同一包的 M2）穿过开关 Ø2.35 孔拧进墙上的 Ø1.6 底孔（PETG 自攻），每边间隙约 0.17 mm，对 150 ± 3 的动作位置可忽略。"""
+    """开关支架（打印件，侧放打印：弹片在层平面里弯）。2 × M3×8 从下面拧进转接板底面；开关用 2 × M2.3×12 自攻钉
+    （欧姆龙推荐 M2.3 + 平垫）穿过开关 Ø2.35 孔拧进墙上的 Ø1.9 底孔，自攻钉和开关孔几乎没有间隙，开关位置由它定。"""
     xb = SW_BODY_X[sign]
     xi, xo = (xb[0], xb[1]) if sign > 0 else (xb[1], xb[0])        # 里端、外端
     root = box(_rng(xi - sign * ROOT_IN, xi - sign * ROOT_OUT), (LEAF_Y[0], PL_Y[0]), (LEAF_Z[0] - 2.0, LEAF_Z[1]))
@@ -561,7 +561,7 @@ def switch_bracket(sign: int):
     b = b.union(fil)
     xc = (xb[0] + xb[1]) / 2
     for dx in (-4.75, 4.75):
-        b = b.cut(cyl_z(xc + dx, SW_YH, WALL_Z[0] - 1, WALL_Z[1] + 1, 1.6))
+        b = b.cut(cyl_z(xc + dx, SW_YH, WALL_Z[0] - 1, WALL_Z[1] + 1, 1.9))
     for x in sw_root_screws(sign):
         b = b.cut(cyl_y(x, LEAF_ZC, LEAF_Y[0] - 1, PL_Y[0] + 1, M3_CL))
         b = b.cut(cyl_y(x, LEAF_ZC, LEAF_Y[0] - 1, LEAF_Y[0] + 0.01, M3_HEAD))
