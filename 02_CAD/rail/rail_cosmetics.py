@@ -185,7 +185,7 @@ def clamp_pad(xc):
         p = p.union(box((a, b), (R.BASE_Y[1] - 2.0, R.BASE_Y[1]), (R.SLOT_ACC_Z - 2.9, R.SLOT_ACC_Z + 2.9)))
     for dx in (0.0,):   # 一颗居中 M5（防转靠底面定位键）
         p = p.cut(cyl_y(xc + dx, R.SLOT_ACC_Z, R.BASE_Y[1] - 3, FC_TOP + 1, R.M5_CL))
-        p = p.cut(cyl_y(xc + dx, R.SLOT_ACC_Z, R.BASE_Y[1] + 6.0, FC_TOP + 1, R.M5_HEAD))   # 沉孔到只剩 6 mm，M5×12 配 0.5 mm 小垫片，名义伸入 5.5
+        p = p.cut(cyl_y(xc + dx, R.SLOT_ACC_Z, R.BASE_Y[1] + 6.6, FC_TOP + 1, R.M5_HEAD))   # 第 4 轮收口：头下 6.6（和其它件统一），M5×12 名义伸入 5.4，不用垫片
     # 脚底掏空省料（留 2.5 壁），顶面压钳口的地方保持实心 5 mm
     p = p.cut(box((x[0] + 2.5, x[1] - 2.5), (R.TABLE_Y - 1, FC_TOP - 5.0), (FC_Z[0] + 2.5, R.BASE_Z[0] - 3.0)))
     # 顶面 3 道防滑浅槽（0.6 深），也是和电机罩一样的横纹

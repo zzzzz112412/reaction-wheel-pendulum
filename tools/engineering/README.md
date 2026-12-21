@@ -1,8 +1,7 @@
 # 每轮工程复核
 
-## 随行包
-
-在仓库根目录用 Python 3.12 安装 geometry 任务依赖及 lxml、networkx，执行 `python tools/print_package/travel.py`，输出 `review-output/Travel-Kit.zip`。保留原版 06_Print_Package。生成时核对原始网格与 37 种打印件，逐盘读回随行版 3MF，检查边界、贴床、间距及几何数量。fit.py 切取 C05、C23 的装配截面，导出 P8M 安装空间 STEP，仅供试配。截面基线中 C23 中间让位造成的变化须独立核对。
+## 打印包
+`python tools/print_package/fit.py` 切取 C05、C23 的装配截面并核对 M5 伸入量；`python tools/print_package/make_print_package.py` 重建 06_Print_Package，回读 3MF 核对 37 种 / 54 件。CI 的 geometry 任务里两条都跑。
 
 新开、重开、转为待审或更新 PR 时，Engineering review 会在 GitHub 托管的 Linux 环境检查该 PR 的 head SHA。也可以在 Actions 手动选择分支运行。新推送会取消同一 PR 尚未完成的旧任务。请使用包含本配置的分支，旧分支先同步主线。打开 PR 的 Checks 或 Actions 对应运行的 Summary，按提交核对各项结果，下载保留 14 天的 review-* 附件。单个任务失败不会取消其余任务。
 

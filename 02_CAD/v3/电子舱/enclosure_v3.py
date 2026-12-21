@@ -116,12 +116,12 @@ def make_base():
     # bottom edge chamfer for a lighter look
     base = base.faces("<Z").edges().chamfer(0.8)
 
-    # board standoffs Ø6 x 5, pilot Ø2.1 for M2.5 (tap); the rear two stand on the cellar floor (Ø7 columns)
+    # board standoffs Ø6 x 5, pilot Ø1.6 for M2 self-tap (12-21: was M2.5, unified with the flywheel M2 screws); the rear two stand on the cellar floor (Ø7 columns)
     for (x, y) in HOLES:
         z0 = FLOOR1 if y < CELLAR[2] else CELLAR_Z0 + 2.4
         r = 3.0 if y < CELLAR[2] else 3.5
         base = base.union(cq.Workplane("XY").center(x, y).circle(r).extrude(PCB_Z0 - z0).translate((0, 0, z0)))
-        base = base.cut(cq.Workplane("XY").center(x, y).circle(1.05).extrude(9).translate((0, 0, FLOOR1 - 2)))
+        base = base.cut(cq.Workplane("XY").center(x, y).circle(0.8).extrude(9).translate((0, 0, FLOOR1 - 2)))
 
     # lid screw bosses Ø7 up to the parting plane, pilot Ø2.5 x 10 (M3 self-tap / tap)
     for (x, y) in BOSSES:
@@ -209,7 +209,7 @@ def make_lid():
         lid = lid.union(cq.Workplane("XY").center(x, y).circle(BOSS_R).extrude(LID0 - SPLIT + 0.01).translate((0, 0, SPLIT)))
         lid = lid.cut(cq.Workplane("XY").center(x, y).circle(1.7).extrude(20).translate((0, 0, SPLIT - 5)))
         # no counterbore: black M3 button heads sit proud on the top face as part of the look
-        lid = lid.cut(cq.Workplane("XY").center(x, y).circle(3.3).circle(1.7).extrude(0.4).translate((0, 0, LID1 - 0.4)))  # seat ring
+        lid = lid.cut(cq.Workplane("XY").center(x, y).circle(3.3).extrude(1.5).translate((0, 0, LID1 - 1.5)))  # 12-21: Ø6.6 x 1.5 seat so M3x8 button (same as flywheel ring) engages 4.0 mm; head still 0.15 proud
     # window: aperture + rebate from the top (window glued flush with the top)
     lid = lid.cut(octagon(*WIN, WIN_CH).extrude(20).translate((0, 0, LID0 - 5)))
     reb = octagon(WIN[0] - WIN_LEDGE, WIN[1] + WIN_LEDGE, WIN[2] - WIN_LEDGE, WIN[3] + WIN_LEDGE, WIN_CH + 0.8)

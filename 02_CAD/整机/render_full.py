@@ -88,6 +88,50 @@ def belt_actor(x):
     return actor_from(r, "belt")
 
 
+def chain_actors(x):
+    """拖链 10×15 R38（动段 + 回环 + 定段延伸），随小车位置变化。"""
+    import cadquery as cq
+    import rail_v1 as R
+    out = []
+    for k, (n, solid) in enumerate(R.chain_moving(x).items()):
+        p = os.path.join(MESH, "_chain%d.stl" % k)
+        cq.exporters.export(solid, p, tolerance=0.1, angularTolerance=0.3)
+        r = vtk.vtkSTLReader()
+        r.SetFileName(p)
+        r.Update()
+        out.append(actor_from(r, "belt"))
+    return out
+
+
+def p8b_actors():
+    """P8B 泄放板接线盒（现货 ABS 盒 100×68×50 示意（X 326…394），放在桌面上、导轨 +X 端外面，不固定），
+    一根 2 芯线经 PG7 接到驱动座。只画外形。"""
+    out = []
+    b = vtk.vtkCubeSource()
+    b.SetBounds(326, 394, -82, -32, -182, -82)   # 68 宽沿 X，100 长朝 −Z
+    n = vtk.vtkPolyDataNormals()
+    n.SetInputConnection(b.GetOutputPort())
+    out.append(actor_from(n, "steel"))
+    out[-1].GetProperty().SetColor(0.50, 0.52, 0.55)
+    g = vtk.vtkCylinderSource()   # PG7 格兰头
+    g.SetRadius(6.5)
+    g.SetHeight(14)
+    g.SetResolution(32)
+    t = vtk.vtkTransform()
+    t.Translate(319, -60, -125)
+    t.RotateZ(90)
+    out.append(actor_from(g, "belt", t))
+    ln = vtk.vtkLineSource()      # 2 芯线到驱动座 +X 面
+    ln.SetPoint1(312, -60, -125)
+    ln.SetPoint2(300, -60, -125)
+    tube = vtk.vtkTubeFilter()
+    tube.SetInputConnection(ln.GetOutputPort())
+    tube.SetRadius(2.5)
+    tube.SetNumberOfSides(16)
+    out.append(actor_from(tube, "belt"))
+    return out
+
+
 def leds(ren, x, mode, tilt_deg):
     """5 颗状态灯（电子舱顶盖导光孔）+ 按钮灯环。平衡时灯条是“水平仪”，亮点跟着摆的倾斜走。"""
     import enclosure_v3 as E
@@ -128,6 +172,8 @@ def scene(name, cam, focal, x=30.0, deg=0.0, mode="A", w=1920, h=1200, view_angl
         xf = rt if d["group"] == "rot" else (tr if d["group"] == "cart" else None)
         ren.AddActor(actor_from(reader(n), d["mat"], xf))
     ren.AddActor(belt_actor(x))
+    for a in chain_actors(x) + p8b_actors():
+        ren.AddActor(a)
     # 12-19 第 2 轮：第一版不装灯条（IO4 给了 +X 限位），渲染里也不画
     cam_ = ren.GetActiveCamera()
     cam_.SetPosition(*cam)
@@ -168,3 +214,4 @@ if __name__ == "__main__":
     scene("整机_操作面_后方.png", (-420, 360, -720), (-40, -30, -60), x=60, deg=0, mode="B")
     scene("整机_正视.png", (-40, 60, 1500), (-40, 0, -40), x=0, deg=0, mode="A", view_angle=26)
     scene("整机_飞轮特写.png", (150, 210, 260), (0, 120, 30), x=0, deg=0, mode="A", view_angle=30)
+    scene("整机_泄放盒位置.png", (720, 380, -620), (240, -60, -110), x=-40, deg=0, mode="A", view_angle=30)
