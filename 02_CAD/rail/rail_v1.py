@@ -52,7 +52,7 @@ HARD = STOP_X
 DAMP_USE = 5.8                  # RB0806 行程 6，只用 5.8
 DAMP_CONTACT = STOP_X - DAMP_USE   # 154.2
 BUMP_X = DAMP_CONTACT
-STRIKE_H = 1.65                 # 撞击面：后伸臂端面上一颗 M3×6 圆头内六角（ISO 7380 头高 1.65、Ø5.7）
+STRIKE_H = 1.65                 # 撞击面：后伸臂端面上一颗 M3×8 圆头内六角（ISO 7380 头高 1.65、Ø5.7；12-21 统一螺丝：和飞轮铜环同一种）
 DAMP_PROUD = DAMP_USE - STRIKE_H   # 4.15：缓冲器顶杆伸出墙面多少（装配用打印的定位规）
 DAMP_Y, DAMP_Z = -48.5, -67.5   # 缓冲器轴线（对着后伸臂端面；Z ≤ −60.3 让开小车上轴承座的下沿）
 DAMP_ROD_EXT = 13.4             # RB0806：LL 46.8 − 螺纹本体 L 33.4（顶杆伸出本体的长度，MISUMI 数据）
@@ -179,9 +179,9 @@ def carriage_plate():
     # 拖链连接块（第 3 轮改成可拆）：2 × M3×20 从后伸臂上面（Y −45）穿下去，拧进连接块里的六角螺母
     for x, z in TAB_SCREWS:
         p = p.cut(cyl_y(x, z, ARM_Y[0] - 1, ARM_Y[1] + 1, M3_CL))
-    # 后伸臂两个端面：M3 底孔，拧 M3×6 圆头内六角当缓冲器的撞击面（钢头，不让缓冲器顶杆直接打在 PETG 上）
+    # 后伸臂两个端面：M3 底孔，拧 M3×8 圆头内六角（12-21 起，原 M3×6）当缓冲器的撞击面（钢头，不让缓冲器顶杆直接打在 PETG 上）
     for xf, sg in ((ARM_X[1], +1), (ARM_X[0], -1)):
-        p = p.cut(cyl_x(DAMP_Y, DAMP_Z, *sorted((xf + 0.01 * sg, xf - sg * 8.0)), M3_TAP))  # 第 3 轮：深 8（M3×6 + 2 余量）
+        p = p.cut(cyl_x(DAMP_Y, DAMP_Z, *sorted((xf + 0.01 * sg, xf - sg * 10.0)), M3_TAP))  # 12-21：深 10（M3×8 + 2 余量；两端孔之间还剩 4 mm）
     # 限位开关支架 2 × 2 × M3 底孔（从下面拧 M3×8，进板 4 mm）
     for sg in (+1, -1):
         for x in sw_root_screws(sg):
@@ -444,7 +444,7 @@ def damper(sign: int, stroke: float = 0.0):
 
 
 def strike_screw(sign: int):
-    """外购件包络：后伸臂端面上的 M3×6 圆头（ISO 7380：Ø5.7 × 1.65），随小车走。"""
+    """外购件包络：后伸臂端面上的 M3×8 圆头（ISO 7380：Ø5.7 × 1.65），随小车走。"""
     xf = ARM_X[1] if sign > 0 else ARM_X[0]
     return cyl_x(DAMP_Y, DAMP_Z, *_rng(xf, xf + sign * STRIKE_H), 5.7)
 
@@ -514,7 +514,7 @@ LEAF_Z = (-33.5, -27.5)           # 弹片宽 6
 LEAF_ZC = (LEAF_Z[0] + LEAF_Z[1]) / 2
 LEAF_STOP = 2.2                   # 弹片尖上面的小凸台到转接板底面
 WALL_Y = (-60.0, -54.0)
-WALL_Z = (-34.5, -27.5)           # 7 mm 厚：2 × M2.3×12 自攻钉（穿开关 6.4，进墙 5.6）
+WALL_Z = (-34.5, -27.5)           # 7 mm 厚：2 × M2×12 内六角 + M2 平垫（穿开关 6.4，自攻进墙 Ø1.6 底孔 5.6；12-21 统一螺丝，原 M2.3 自攻）
 ROOT_IN, ROOT_OUT = 22.0, 8.0     # 根部座子：开关里端往里 8…22 mm
 
 
@@ -544,8 +544,8 @@ def trip_window():
 
 
 def switch_bracket(sign: int):
-    """开关支架（打印件，侧放打印：弹片在层平面里弯）。2 × M3×8 从下面拧进转接板底面；开关用 2 × M2.3×12 自攻钉
-    （欧姆龙推荐 M2.3 + 平垫）穿过开关 Ø2.35 孔拧进墙上的 Ø1.9 底孔，自攻钉和开关孔几乎没有间隙，开关位置由它定。"""
+    """开关支架（打印件，侧放打印：弹片在层平面里弯）。2 × M3×8 从下面拧进转接板底面；开关用 2 × M2×12 内六角 + M2 平垫
+    （12-21 统一螺丝：欧姆龙推荐 M2.3，这里用和飞轮同一包的 M2）穿过开关 Ø2.35 孔拧进墙上的 Ø1.6 底孔（PETG 自攻），每边间隙约 0.17 mm，对 150 ± 3 的动作位置可忽略。"""
     xb = SW_BODY_X[sign]
     xi, xo = (xb[0], xb[1]) if sign > 0 else (xb[1], xb[0])        # 里端、外端
     root = box(_rng(xi - sign * ROOT_IN, xi - sign * ROOT_OUT), (LEAF_Y[0], PL_Y[0]), (LEAF_Z[0] - 2.0, LEAF_Z[1]))
@@ -561,7 +561,7 @@ def switch_bracket(sign: int):
     b = b.union(fil)
     xc = (xb[0] + xb[1]) / 2
     for dx in (-4.75, 4.75):
-        b = b.cut(cyl_z(xc + dx, SW_YH, WALL_Z[0] - 1, WALL_Z[1] + 1, 1.9))
+        b = b.cut(cyl_z(xc + dx, SW_YH, WALL_Z[0] - 1, WALL_Z[1] + 1, 1.6))
     for x in sw_root_screws(sign):
         b = b.cut(cyl_y(x, LEAF_ZC, LEAF_Y[0] - 1, PL_Y[0] + 1, M3_CL))
         b = b.cut(cyl_y(x, LEAF_ZC, LEAF_Y[0] - 1, LEAF_Y[0] + 0.01, M3_HEAD))
@@ -629,7 +629,7 @@ def lock_block():
     for x in (ARM_X[0] - 7, ARM_X[1] + 7):
         s = s.cut(cyl_y(x, SLOT_ACC_Z, BASE_Y[1] - 1, ARM_Y[1] + 5, M5_CL))
         s = s.cut(cyl_y(x, SLOT_ACC_Z, BASE_Y[1] + M5_UNDER_HEAD, ARM_Y[1] + 5, M5_HEAD))
-    # 第 3 轮评审 P0-04：后伸臂两端的 M3×6 撞击钉头（Ø5.7 × 1.65）伸进叉脚 1.45：两边各开 Ø6.6 × 2.2 的让位坑，
+    # 第 3 轮评审 P0-04：后伸臂两端的 M3 撞击钉头（Ø5.7 × 1.65）伸进叉脚 1.45：两边各开 Ø6.6 × 2.2 的让位坑，
     # 叉口仍按后伸臂端面 ±0.2 定位小车。
     for xf, sg in ((ARM_X[1], +1), (ARM_X[0], -1)):
         s = s.cut(cyl_x(DAMP_Y, DAMP_Z, *_rng(xf, xf + sg * (STRIKE_H + 0.55)), 6.6))
