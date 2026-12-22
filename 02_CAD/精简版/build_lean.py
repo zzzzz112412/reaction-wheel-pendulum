@@ -106,15 +106,15 @@ def v4_cover():
     lid = C.box(COVER_X[0], COVER_X[1], y_top0, y_top0 + COVER_T, COVER_Z[0], COVER_Z[1])
     s = lid.edges("|Y").chamfer(4.0).faces(">Y").edges().chamfer(1.2)
     # 两端是实心立柱（不是悬臂脚）：倒着打印（盖板贴床）时柱子从盖板一路长上去，没有悬空面（Codex 12-22）。
-    # M5 杯头（Ø8.5 × 5）沉在 Ø9.6 沉孔里，沉孔底 3 mm 厚压在托板上；沉孔顶是 Ø9.6 的小搭桥，PETG 直接过。
+    # M5 杯头（Ø8.5 × 5）沉在 Ø9.6 沉孔里，沉孔底 3.6 mm 厚压在托板上（M5×12 − 3.6 − 托板 3 = 伸入槽 5.4，和全机其他 M5 一样，Dot 12-22）；沉孔顶是 Ø9.6 的小搭桥，PETG 直接过。
     for sx, sign in ((SCREW_X[0], -1), (SCREW_X[1], +1)):
         x0, x1 = (sx - 8.0, sx + 6.0) if sign < 0 else (sx - 6.0, sx + 8.0)
         s = s.union(C.box(x0, x1, y_floor, y_top0 + 0.01, -52.0, -32.0))
     for sx in SCREW_X:   # M5 过孔 + 沉孔（从盖板顶面一直到压紧面）
         s = s.cut(cq.Workplane("XZ", origin=(0, y_floor - 1, 0)).center(sx, SCREW_Z).circle(2.75)
                   .extrude(-(y_top0 + COVER_T + 2 - y_floor)))
-        s = s.cut(cq.Workplane("XZ", origin=(0, y_floor + 3.0, 0)).center(sx, SCREW_Z).circle(4.8)
-                  .extrude(-(y_top0 + COVER_T + 2 - y_floor - 3.0)))
+        s = s.cut(cq.Workplane("XZ", origin=(0, y_floor + 3.6, 0)).center(sx, SCREW_Z).circle(4.8)
+                  .extrude(-(y_top0 + COVER_T + 2 - y_floor - 3.6)))
     # 盖板 7 条斜向散热槽（和驱动座盖一个语言）
     for k in range(7):
         x = -102.0 + k * 8.0
