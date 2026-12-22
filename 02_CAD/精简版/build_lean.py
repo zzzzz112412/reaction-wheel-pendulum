@@ -54,7 +54,33 @@ def tray_lean():
             # 先把原来的 Ø2.1 孔填回去，再打 Ø1.6
             t = t.union(V3.cyl_y(cx + dx, cz + dz, 1.06, YP + 3, YP + 8))
             t = t.cut(V3.cyl_y(cx + dx, cz + dz, M2_PILOT_R, YP + 1, YP + 9))
-    return t
+    return t.union(_cap_rings())
+
+
+# 第 4 轮（Codex PR 27）：V4 电源线松脱时 V4 只剩自己的 C15，飞轮制动会把它充高 → 小车上 V4 旁边再放一颗 3300 µF / 35 V，
+# 经两个 WAGO 221-413 并在 V4 电源进线上（进线、电容腿、去 V4 端子各一孔）。电容横躺在托板后沿下面两个打印圆环里
+# （从 −X 端推进去，扎带绑住），引脚朝 +X。位置避开对中尺、轴承座、转接板（静态检查 + 全行程扫描）。
+CAP_CART_X = (-110.0, -75.0)
+CAP_CART_YZ = (-40.5, -88.0)       # 第 4 轮扫描：圆环顶面 Z −77.5，让开 −X 挡块（Z −76…−57）
+CAP_D = 18.0
+RING_X = (-106.0, -80.0)
+
+
+def cap_cart():
+    y, z = CAP_CART_YZ
+    return cq.Workplane("YZ", origin=(CAP_CART_X[0], y, z)).circle(CAP_D / 2).extrude(CAP_CART_X[1] - CAP_CART_X[0])
+
+
+def _cap_rings():
+    y, z = CAP_CART_YZ
+    r = None
+    for x in RING_X:
+        ring = C.box(x - 2.5, x + 2.5, y - 12.5, C.YP + 0.6, z - 12.5, -77.5)   # 顶面并进托板底面（YP），Z 上沿 −77.5
+        ring = ring.cut(cq.Workplane("YZ", origin=(x - 3, y, z)).circle(CAP_D / 2 + 0.3).extrude(6))
+        # 扎带口：圆环底部开 3 × 2 的槽
+        ring = ring.cut(C.box(x - 3, x + 3, y - 13, y - 9.6, z - 1.5, z + 1.5))
+        r = ring if r is None else r.union(ring)
+    return r
 
 
 def board_env():
@@ -69,7 +95,7 @@ def board_env():
 # 精简版把盒子往操作者一侧（−Z）加长 20：净空 Z 53.2。盒内按实物外形排（LAYOUT，静态检查里当零件查）：
 #   WAGO 221-415 × 2 叠放（公布外形 18.6 × 30.6 × 8.5），PC817 光耦模块（≤ 30 × 18 × 12）平放在最上面
 #   驱动底板 35 × 42（含 TMC2209 模块和散热片按 24 高包络）
-#   4700 µF / 35 V 电解 Ø18 × 35 横躺，脚朝 +Z，引脚折弯另留 4.8
+#   3300 µF / 35 V 电解按 Ø18 × 35 包络横躺，脚朝 +Z，引脚折弯另留 4.8
 # 拖链耳没用了，切掉；−X 面原来的拖链进线口留着当小车线束出口。
 DRV_Z_BOX_LEAN = (-170.0, -112.0)
 DRV_BOX_Y_LEAN = (R.TABLE_Y, -44.0)      # 第 3 轮：加高 6（净空 35.6），光耦模块叠在 WAGO 上面
@@ -80,7 +106,7 @@ LAYOUT = {   # 名字: (X 范围, Y 高度, Z 范围)
     "WAGO221-415叠2": ((219.5, 238.1), 2 * 8.5, (-157.0, -126.4)),
     "光耦模块": ((219.5, 237.5), 2 * 8.5 + 13.0, (-156.0, -126.0)),   # 30 × 18 × 12 包络，平放在 WAGO 叠上（下面 17 是 WAGO 的位置，单独算一块）
     "驱动底板": ((241.0, 276.0), 24.0, (-165.0, -123.0)),
-    "4700uF电容": ((278.0, 296.0), 18.0, (-160.8, -121.0)),   # 35 长 + 4.8 折弯
+    "电容Ø18x35": ((278.0, 296.0), 18.0, (-160.8, -121.0)),   # 35 长 + 4.8 折弯
 }
 RIB_H = 3.0
 
@@ -106,7 +132,7 @@ def drive_seat_lean():
         for xa, xb, za, zb in ((bx0 - 2.5, bx0 - 0.5, bz0, bz1), (bx1 + 0.5, bx1 + 2.0, bz0 + 8, bz1 - 8),
                                (bx0 + 8, bx1 - 8, bz0 - 2.0, bz0 - 0.5), (bx0 + 8, bx1 - 8, bz1 + 0.5, bz1 + 2.0)):
             s = s.union(R.box((xa, xb), (FLOOR_Y - 0.5, FLOOR_Y + RIB_H), (za, zb)))
-        (cx0, cx1), _, (cz0, cz1) = LAYOUT["4700uF电容"]
+        (cx0, cx1), _, (cz0, cz1) = LAYOUT["电容Ø18x35"]
         for xa, xb in ((cx0 - 1.5, cx0 - 0.5),):
             s = s.union(R.box((xa, xb), (FLOOR_Y - 0.5, FLOOR_Y + RIB_H + 3), (cz0 + 4, cz1 - 10)))
         return s
@@ -163,6 +189,8 @@ def build():
         BF.MATED.add(frozenset(("驱动座", k)))
     BF.add("V4托板", tray_lean(), "cart", "resin")
     BF.add("V4主板", board_env(), "cart", "pcb")
+    BF.add("电容Ø18x35(小车)", cap_cart(), "cart", "pcb")
+    BF.MATED.add(frozenset(("V4托板", "电容Ø18x35(小车)")))
     BF.add("对中尺", centring_gauge(), "tool", "resin")   # 只在静态检查里（小车 x = 0 时放在 −X 挡块和后伸臂之间）
     BF.MATED |= {frozenset(p) for p in [("V4托板", "2020小车段"), ("V4托板", "V4主板"),
                                              ("对中尺", "2040导轨座"), ("对中尺", "缓冲座-X"), ("对中尺", "滑块转接板")]}
@@ -188,7 +216,7 @@ def main():
     rows = sorted(best.items(), key=lambda kv: kv[1][0])
     worst = [(a, b, d, w) for (a, b), (d, w) in rows if d < 1.0]
     lines = ["# 精简版整机干涉检查（build_lean.py 自动生成）", "",
-             f"零件 {len(BF.PARTS)} 个（现版总装减去 {len(REMOVE)} 个，加 V4 托板、板包络和驱动盒里三件实物外形（驱动底板、WAGO 叠、4700 µF 电容），飞轮换 Ø100 无环、驱动座换加长盒、盖换平盖；拖链连接块留作线束挂块）。",
+             f"零件 {len(BF.PARTS)} 个（现版总装减去 {len(REMOVE)} 个，加 V4 托板、板包络和驱动盒里三件实物外形（驱动底板、WAGO 叠、3300 µF 电容 ×2），飞轮换 Ø100 无环、驱动座换加长盒、盖换平盖；拖链连接块留作线束挂块）。",
              "扫描和现版同一套：小车 −155…+155 每 10 mm + 两端 148…160，摆每 10° 一圈；运动件对每个非配合零件分别算最小距离。", "",
              "## 静态检查（x = 0，所有零件之间的实体重叠 > 0.5 mm³ 或超出设计过盈上限）", ""]
     lines += [f"- ❌ {a} ↔ {b}：{v:.2f} mm³{'（配合件）' if m is True else ''}" for a, b, v, m in bad] or ["- 无"]
