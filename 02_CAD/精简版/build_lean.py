@@ -89,6 +89,38 @@ def _cap_rings():
     return r
 
 
+# 12-22 用户：外形要更帅 → V4 主板加一个打印罩子（不加采购：用托板原来那 2 颗 M5 固定，M5×10 换成清单里已有的 M5×12）。
+# 桥形：两头是脚（站在托板两端 Z −52…−32 那条宽带上，压在 M5 头下面），顶上一块盖板盖住板子；前后和两侧中间敞开，
+# V4 的接插件不管朝哪边都能出线（V4 接插件位置没有公布尺寸，所以不做定位开口）。盖板上两个 Ø6 孔对着 M5，内六角从上面插进去拧。
+COVER_GAP = 2.0          # 板上元件最高处到盖板底
+COVER_T = 3.0
+COVER_X = (-121.0, -37.0)
+COVER_Z = (-86.0, -24.0)
+SCREW_X = (TRAY_CX - 32.0, TRAY_CX + 32.0)   # 托板的 2 个 M5 孔（v3_port.v4tray_v3）
+SCREW_Z = -42.0
+
+
+def v4_cover():
+    y_floor = C.YP + 3.0                                      # 托板上表面
+    y_top0 = C.YP + 8.0 + 1.6 + BOARD_TOP + COVER_GAP         # 盖板底面
+    lid = C.box(COVER_X[0], COVER_X[1], y_top0, y_top0 + COVER_T, COVER_Z[0], COVER_Z[1])
+    s = lid.edges("|Y").chamfer(4.0).faces(">Y").edges().chamfer(1.2)
+    for sx, sign in ((SCREW_X[0], -1), (SCREW_X[1], +1)):
+        foot = C.box(sx - 6.0, sx + 6.0, y_floor, y_floor + 3.0, -52.0, -32.0)
+        w0, w1 = (sx - 8.0, sx - 5.0) if sign < 0 else (sx + 5.0, sx + 8.0)   # 脚的外墙让开 M5 头（Ø8.5）
+        s = s.union(foot).union(C.box(w0, w1, y_floor, y_top0 + 0.01, -52.0, -32.0))
+    for sx in SCREW_X:   # M5 过孔 + 盖板上的扳手孔
+        s = s.cut(cq.Workplane("XZ", origin=(0, y_floor - 1, 0)).center(sx, SCREW_Z).circle(2.75)
+                  .extrude(-(y_top0 + COVER_T + 2 - y_floor)))
+        s = s.cut(cq.Workplane("XZ", origin=(0, y_top0 - 1, 0)).center(sx, SCREW_Z).circle(3.0).extrude(-(COVER_T + 2)))
+    # 盖板 7 条斜向散热槽（和驱动座盖一个语言）
+    for k in range(7):
+        x = -102.0 + k * 8.0
+        slot = cq.Workplane("XZ", origin=(0, y_top0 - 1, 0)).center(x, -55.0).rect(3.0, 26.0).extrude(-(COVER_T + 2))
+        s = s.cut(slot.rotate((x, 0, -55.0), (x, 1, -55.0), 20))
+    return s
+
+
 def board_env():
     """V4 板包络：50 × 50，孔距 46，板面在柱顶 YP + 8。"""
     y0 = C.YP + 8.0
@@ -197,6 +229,8 @@ def build():
     BF.add("V4主板", board_env(), "cart", "pcb")
     BF.add("电容Ø18x35(小车)", cap_cart(), "cart", "pcb")
     BF.MATED.add(frozenset(("V4托板", "电容Ø18x35(小车)")))
+    BF.add("V4罩", v4_cover(), "cart", "resin")
+    BF.MATED.add(frozenset(("V4罩", "V4托板")))
     BF.add("对中尺", centring_gauge(), "tool", "resin")   # 只在静态检查里（小车 x = 0 时放在 −X 挡块和后伸臂之间）
     BF.MATED |= {frozenset(p) for p in [("V4托板", "2020小车段"), ("V4托板", "V4主板"),
                                              ("对中尺", "2040导轨座"), ("对中尺", "缓冲座-X"), ("对中尺", "滑块转接板")]}
@@ -207,7 +241,7 @@ def build():
 def export_parts():
     os.makedirs(STL, exist_ok=True)
     for name, shape in (("飞轮_D100_无环", FW.body(FLYWHEEL)), ("驱动座盖_无急停", lid_lean()), ("V4托板_M2", tray_lean()),
-                        ("对中尺", centring_gauge()), ("驱动座_精简", drive_seat_lean())):
+                        ("对中尺", centring_gauge()), ("驱动座_精简", drive_seat_lean()), ("V4罩", v4_cover())):
         cq.exporters.export(shape, os.path.join(STL, name + ".stl"), tolerance=0.01, angularTolerance=0.035)
         s = shape.val()
         print(f"{name}: {s.Volume() * 1.27e-3:.1f} g（PETG），实体数 {len(shape.solids().vals())}")
