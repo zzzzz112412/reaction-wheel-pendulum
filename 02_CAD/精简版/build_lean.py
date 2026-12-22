@@ -67,16 +67,18 @@ def board_env():
 
 # 驱动盒（12-22 第 2 轮，Dot 评审）：现版盒内净空 85.2 × 33.2 × 29.6 放不下常见单路驱动底板（42 × 35 × 10，Tinkersphere 公布值），
 # 精简版把盒子往操作者一侧（−Z）加长 20：净空 Z 53.2。盒内按实物外形排（LAYOUT，静态检查里当零件查）：
-#   WAGO 221-415 × 2 叠放 + 221-413 放最上面（WAGO 公布外形 18.6 × 30.6 × 8.5 / 18.6 × 18.9 × 8.5）
+#   WAGO 221-415 × 2 叠放（公布外形 18.6 × 30.6 × 8.5），PC817 光耦模块（≤ 30 × 18 × 12）平放在最上面
 #   驱动底板 35 × 42（含 TMC2209 模块和散热片按 24 高包络）
 #   4700 µF / 35 V 电解 Ø18 × 35 横躺，脚朝 +Z，引脚折弯另留 4.8
 # 拖链耳没用了，切掉；−X 面原来的拖链进线口留着当小车线束出口。
 DRV_Z_BOX_LEAN = (-170.0, -112.0)
+DRV_BOX_Y_LEAN = (R.TABLE_Y, -44.0)      # 第 3 轮：加高 6（净空 35.6），光耦模块叠在 WAGO 上面
 IN_X = (R.DRV_X[0] + 2.4, R.DRV_X[1] - 2.4)
 IN_Z = (DRV_Z_BOX_LEAN[0] + 2.4, DRV_Z_BOX_LEAN[1] - 2.4)
 FLOOR_Y = R.TABLE_Y + 2.4
 LAYOUT = {   # 名字: (X 范围, Y 高度, Z 范围)
-    "WAGO221-415叠2+413": ((219.5, 238.1), 3 * 8.5, (-157.0, -126.4)),
+    "WAGO221-415叠2": ((219.5, 238.1), 2 * 8.5, (-157.0, -126.4)),
+    "光耦模块": ((219.5, 237.5), 2 * 8.5 + 13.0, (-156.0, -126.0)),   # 30 × 18 × 12 包络，平放在 WAGO 叠上（下面 17 是 WAGO 的位置，单独算一块）
     "驱动底板": ((241.0, 276.0), 24.0, (-165.0, -123.0)),
     "4700uF电容": ((278.0, 296.0), 18.0, (-160.8, -121.0)),   # 35 长 + 4.8 折弯
 }
@@ -84,14 +86,15 @@ RIB_H = 3.0
 
 
 def _with_lean_box(fn):
-    old = (R.DRV_Z_BOX, R.LID_POSTS)
+    old = (R.DRV_Z_BOX, R.LID_POSTS, R.DRV_BOX_Y)
+    R.DRV_BOX_Y = DRV_BOX_Y_LEAN
     z0, z1 = DRV_Z_BOX_LEAN
     R.DRV_Z_BOX = DRV_Z_BOX_LEAN
     R.LID_POSTS = [(R.DRV_X[0] + 5, z0 + 5), (R.DRV_X[0] + 5, z1 - 5), (R.DRV_X[1] - 5, z0 + 5), (R.DRV_X[1] - 5, z1 - 5)]
     try:
         return fn()
     finally:
-        R.DRV_Z_BOX, R.LID_POSTS = old
+        R.DRV_Z_BOX, R.LID_POSTS, R.DRV_BOX_Y = old
 
 
 def drive_seat_lean():
@@ -111,8 +114,10 @@ def drive_seat_lean():
 
 
 def box_contents():
-    return {k: R.box(x, (FLOOR_Y + (RIB_H if k == "WAGO221-415叠2+413" and False else 0.0), FLOOR_Y + h), z)
-            for k, (x, h, z) in LAYOUT.items()}
+    out = {k: R.box(x, (FLOOR_Y, FLOOR_Y + h), z) for k, (x, h, z) in LAYOUT.items() if k != "光耦模块"}
+    x, h, z = LAYOUT["光耦模块"]
+    out["光耦模块"] = R.box(x, (FLOOR_Y + 2 * 8.5 + 0.5, FLOOR_Y + h), z)
+    return out
 
 
 def lid_lean():

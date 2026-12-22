@@ -33,7 +33,7 @@ constexpr int kDir = 16;                       // expansion port 1, RX1
 // powered. Open switch, broken wire or no 24 V = HIGH (10 k pull-up to 3.3 V). Wiring_Guide.md section 4B.
 constexpr int kMinusSw = 15;                   // expansion port 2: -X (home) switch, fed from the unswitched 24 V
 constexpr int kPlusSw = 4;                     // expansion port 2: +X switch, fed from the E-stop-switched 24 V
-constexpr int kVmSense = 15;                   // lean build: 24 V present (82 k / 15 k divider, see sense())
+constexpr int kVmSense = 15;                   // lean build: PC817 module output, LOW = 24 V present (see sense())
 }  // namespace pins
 
 namespace hw {
@@ -280,16 +280,16 @@ void sense(float dt) {
 #ifdef MOMENTUM_LEAN
   // Lean build: no limit switches, no E-stop button. The ends are printed hard stops at +-160; the soft limits and
   // the stop prediction (cartSoft / cartStop) stay, the position comes from HOME with the cart at the 0 mark.
-  // IO15 senses the 24 V bus through an 82 k / 15 k divider in the drive box plus the internal pull-down
-  // (30-80 k): 24 V -> 2.6-3.2 V, 28 V worst bus -> <= 3.7 V via 82 k (Codex PR 27: with USB plugged the ESP32 keeps
-  // running when the 24 V is switched off). Low = no 24 V or a loose signal wire (pull-down): it is
-  // reported as plusOk = false, so the existing permit logic stops everything, drops the queue, invalidates HOME
-  // and needs a manual CLEAR.
+  // IO15 = output of an off-the-shelf PC817 opto module in the drive box (Codex / Dot PR 27): input across the
+  // 24 V WAGOs, output transistor to GND, pulled up to the V4 3.3 V. LOW = LED on = 24 V present. The pin never
+  // sees more than 3.3 V. HIGH = no 24 V, an open input or output wire, or IO15's reset pull-up: all read as
+  // "no 24 V", so the existing permit logic stops everything, drops the queue, invalidates HOME and needs CLEAR.
+  // The opto threshold is only a few volts: it proves "24 V gone", not "torque still available" (Lean_Build §4).
   // Own counter: IO4 / IO15 limit inputs of the full build are not read at all here (Codex PR 27 round 2).
-  static uint8_t vmLow = 0;
-  vmLow = digitalRead(pins::kVmSense) == HIGH ? 0 : (vmLow < 255 ? vmLow + 1 : 255);
+  static uint8_t vmOff = 0;
+  vmOff = digitalRead(pins::kVmSense) == LOW ? 0 : (vmOff < 255 ? vmOff + 1 : 255);  // counts "no 24 V" reads
   z.minusOk = true;
-  z.plusOk = vmLow < hw::kDebounce;
+  z.plusOk = vmOff < hw::kDebounce;
 #else
   static uint8_t minusOpen = 0, plusOpen = 0;
   minusOpen = digitalRead(pins::kMinusSw) == LOW ? 0 : (minusOpen < 255 ? minusOpen + 1 : 255);
@@ -895,7 +895,7 @@ void setup() {
   pinMode(pins::kWheelEnable, OUTPUT);
   digitalWrite(pins::kWheelEnable, LOW);
 #ifdef MOMENTUM_LEAN
-  pinMode(pins::kVmSense, INPUT_PULLDOWN);  // a loose sense wire reads "no 24 V"
+  pinMode(pins::kVmSense, INPUT_PULLUP);  // plus the module pull-up; a loose output wire reads "no 24 V"
 #else
   pinMode(pins::kMinusSw, INPUT_PULLUP);  // plus the external 10 k pull-up + 100 nF at the optocoupler
   pinMode(pins::kPlusSw, INPUT_PULLUP);
