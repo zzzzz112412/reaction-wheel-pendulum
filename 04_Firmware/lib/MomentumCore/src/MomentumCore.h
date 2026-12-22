@@ -297,7 +297,7 @@ Mode nextMode(Mode m, bool cartPresent);
 // hardware jobs, so update() returns what the hardware layer has to do next.
 // The demo loop only restarts after a fall while ARMED: a manual start (GO, SWING, ARM) arms it,
 // STOP, a non-retryable fault or giving up disarms it (12-19 second review: STOP did not stop the loop).
-enum class AutoAction : uint8_t { NONE, DO_INIT, DO_HOME, STARTED, GAVE_UP };
+enum class AutoAction : uint8_t { NONE, DO_INIT, DO_HOME, STARTED, GAVE_UP, NEEDS_MANUAL_HOME };
 
 class AutoStart {
  public:
@@ -307,6 +307,9 @@ class AutoStart {
   int maxRetries = 5;       // consecutive falls before the loop gives up
   float initWait = 40.0f;   // s: wheel INIT waits this long for the arm to hang still (it aligns with torque)
   float goodRun = 10.0f;    // s of balance that resets the retry count
+  // Lean build (12-22, Codex PR 27): the cart origin is set by a person (centring gauge, then HOME). The chain
+  // must never home by itself: a cart mode without a valid HOME stops with NEEDS_MANUAL_HOME (disarmed).
+  bool manualHome = false;
 
   void go() { step_ = Step::HANDS_OFF; t_ = 0.0f; armed_ = true; }
   void cancel() { step_ = Step::IDLE; t_ = 0.0f; }

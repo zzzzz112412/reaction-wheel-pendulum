@@ -33,6 +33,7 @@ constexpr int kDir = 16;                       // expansion port 1, RX1
 // powered. Open switch, broken wire or no 24 V = HIGH (10 k pull-up to 3.3 V). Wiring_Guide.md section 4B.
 constexpr int kMinusSw = 15;                   // expansion port 2: -X (home) switch, fed from the unswitched 24 V
 constexpr int kPlusSw = 4;                     // expansion port 2: +X switch, fed from the E-stop-switched 24 V
+constexpr int kVmSense = 15;                   // lean build: 24 V present (82 k / 15 k divider, see sense())
 }  // namespace pins
 
 namespace hw {
@@ -280,12 +281,17 @@ void sense(float dt) {
   minusOpen = digitalRead(pins::kMinusSw) == LOW ? 0 : (minusOpen < 255 ? minusOpen + 1 : 255);
   plusOpen = digitalRead(pins::kPlusSw) == LOW ? 0 : (plusOpen < 255 ? plusOpen + 1 : 255);
 #ifdef MOMENTUM_LEAN
-  // Lean build: no limit switches, no E-stop loop. The ends are printed hard stops at +-160; the soft limits and
+  // Lean build: no limit switches, no E-stop button. The ends are printed hard stops at +-160; the soft limits and
   // the stop prediction (cartSoft / cartStop) stay, the position comes from HOME with the cart at the 0 mark.
+  // IO15 senses the 24 V bus through an 82 k / 15 k divider in the drive box plus the internal pull-down
+  // (30-80 k): 24 V -> 2.6-3.2 V, 26.2 V worst bus -> <= 3.5 V (Codex PR 27: with USB plugged the ESP32 keeps
+  // running when the 24 V is switched off). Low = no 24 V or a loose signal wire (pull-down): it is
+  // reported as plusOk = false, so the existing permit logic stops everything, drops the queue, invalidates HOME
+  // and needs a manual CLEAR.
+  plusOpen = digitalRead(pins::kVmSense) == HIGH ? 0 : (plusOpen < 255 ? plusOpen + 1 : 255);
   (void)minusOpen;
-  (void)plusOpen;
   z.minusOk = true;
-  z.plusOk = true;
+  z.plusOk = plusOpen < hw::kDebounce;
 #else
   z.minusOk = minusOpen < hw::kDebounce;
   z.plusOk = plusOpen < hw::kDebounce;
@@ -868,6 +874,10 @@ void runUi(float dt) {
     case mc::AutoAction::DO_HOME:
       startHome(true);  // AutoStart has already moved the controller to HOMING
       break;
+    case mc::AutoAction::NEEDS_MANUAL_HOME:
+      web::con.println("Auto: the cart has no valid HOME. Put the centring gauge in, push the cart against it, "
+                       "take the gauge out, send HOME, then GO again.");
+      break;
     case mc::AutoAction::STARTED:
       web::con.printf("Auto: swing-up, mode %s.\n", mc::modeName(ctl.mode()));
       break;
@@ -883,12 +893,17 @@ void runUi(float dt) {
 void setup() {
   pinMode(pins::kWheelEnable, OUTPUT);
   digitalWrite(pins::kWheelEnable, LOW);
+#ifdef MOMENTUM_LEAN
+  pinMode(pins::kVmSense, INPUT_PULLDOWN);  // a loose sense wire reads "no 24 V"
+#else
   pinMode(pins::kMinusSw, INPUT_PULLUP);  // plus the external 10 k pull-up + 100 nF at the optocoupler
   pinMode(pins::kPlusSw, INPUT_PULLUP);
+#endif
   Serial.begin(115200);
   delay(500);
 #ifdef MOMENTUM_LEAN
   homing.manualZero = true;
+  autoStart.manualHome = true;   // GO / LOOP never set the manual origin by themselves
   ctl.limits.cartSpeed = 0.5f;   // lean_results.md: bus stays <= 25.9 V with the 2200 uF capacitor at this speed
   ctl.limits.wheelTrip = 85.0f;  // swing-up peaks ~50 rad/s with the Ø100 printed wheel at 5 V
   ctl.gains.swingVolt = 5.0f;

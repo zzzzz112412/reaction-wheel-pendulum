@@ -616,6 +616,10 @@ AutoAction AutoStart::update(Controller& c, const Measurement& z, float dt) {
       }
       step_ = Step::HOME;
       if (cart && !c.homed()) {
+        if (manualHome) {
+          disarm();
+          return AutoAction::NEEDS_MANUAL_HOME;
+        }
         if (!c.request(Request::HOME_START, z, &why)) return giveUp();
         return AutoAction::DO_HOME;
       }

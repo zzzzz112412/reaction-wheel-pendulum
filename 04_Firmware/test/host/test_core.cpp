@@ -136,15 +136,16 @@ static void plantStep(Plant& p, const Command& cmd, bool cart) {
 
 struct AutoRun {
   double tDampDone = -1, tSwing = -1, tBalance = -1, xMax = 0;
-  int inits = 0, homes = 0;
+  int inits = 0, homes = 0, needHome = 0;
   State end = State::SAFE;
 };
 
 // Whole hands-free chain: the pendulum is released at offset th0 from straight
 // down (it swings), AutoStart runs INIT / HOME / DAMP / SWING by itself.
-static AutoRun simAuto(Mode m, double offDeg, bool cart, double tEnd, bool focReady, bool homed) {
+static AutoRun simAuto(Mode m, double offDeg, bool cart, double tEnd, bool focReady, bool homed, bool manualHome = false) {
   Controller c;
   AutoStart a;
+  a.manualHome = manualHome;
   Plant p{M_PI + offDeg * M_PI / 180};
   Measurement z;
   z.zeroValid = true; z.focReady = focReady; z.cartPresent = cart;
@@ -174,6 +175,7 @@ static AutoRun simAuto(Mode m, double offDeg, bool cart, double tEnd, bool focRe
       AutoAction act = a.update(c, z, TS);
       if (act == AutoAction::DO_INIT) { z.focReady = true; ++r.inits; }
       if (act == AutoAction::DO_HOME) { homeTicks = 500; ++r.homes; }
+      if (act == AutoAction::NEEDS_MANUAL_HOME) ++r.needHome;
       cmd = c.step(z);
       if (before == State::DAMPING && (c.state() == State::SAFE || c.state() == State::READY)) r.tDampDone = t;
       if (act == AutoAction::STARTED) r.tSwing = t;
@@ -384,6 +386,27 @@ int main() {
                 r.homes, r.tDampDone, r.tSwing, r.tBalance, r.xMax * 1e3, stateName(r.end));
     check(r.homes == 1 && r.tDampDone > 0 && r.tDampDone < 8 && r.tBalance > 0 && r.end == State::BALANCE && r.xMax < 0.14,
           "mode B: GO -> HOME -> damp -> swing-up -> balance, no laptop");
+  }
+  {  // lean build (Codex PR 27): never set the manual origin by itself
+    AutoRun r = simAuto(Mode::B_CART, 50, true, 10.0, false, false, true);
+    std::printf("  lean B GO without HOME: homes %d, manual-home stops %d, swing %.2f s, end %s\n",
+                r.homes, r.needHome, r.tSwing, stateName(r.end));
+    check(r.homes == 0 && r.needHome == 1 && r.tSwing < 0, "lean: AutoStart never homes by itself, asks for a manual HOME");
+    AutoRun h = simAuto(Mode::B_CART, 50, true, 20.0, false, true, true);
+    check(h.homes == 0 && h.needHome == 0 && h.end == State::BALANCE, "lean: with a manual HOME done, GO swings up and balances");
+  }
+  {  // lean build (Codex PR 27): 24 V switched off with USB still powering the ESP32 = plusOk false (IO15 divider)
+    Controller c; AutoStart a; a.manualHome = true; a.loop = true;
+    Measurement z; z.pivotOk = z.zeroValid = z.focReady = z.wheelOk = true; z.cartPresent = true; z.theta = M_PI; z.pivotRaw = M_PI;
+    const char* why;
+    c.setMode(Mode::B_CART, z, &why); c.confirmUnwound(z, &why);
+    c.request(Request::HOME_START, z, &why); c.request(Request::HOME_DONE, z, &why);
+    const bool homedBefore = c.homed();
+    z.plusOk = false; c.step(z); a.update(c, z, TS);
+    z.plusOk = true;
+    for (int i = 0; i < 2000; ++i) { c.step(z); if (a.update(c, z, TS) == AutoAction::DO_HOME) break; }
+    check(homedBefore && !c.homed() && c.permitLost() && c.state() == State::FAULT && !a.armed(),
+          "lean: 24 V off latches, HOME invalid, stays in FAULT when 24 V returns (manual CLEAR + HOME)");
   }
   {
     AutoRun r = simAuto(Mode::A_WHEEL, -50, false, 25.0, false, false);
