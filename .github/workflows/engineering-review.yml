@@ -66,7 +66,7 @@ jobs:
               "$RUNNER_TEMP/original" | tee review-output/host.txt
               ;;
             firmware)
-              python -m platformio run -d 04_Firmware -e momentum -j 2 2>&1 | tee review-output/build.txt
+              python -m platformio run -d 04_Firmware -e momentum -e momentum_lean -j 2 2>&1 | tee review-output/build.txt
               ;;
             *) python tools/engineering/review.py "$CHECK" 2>&1 | tee review-output/check.txt ;;
           esac

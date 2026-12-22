@@ -1,0 +1,152 @@
+"""精简版整机（12-22）：在现版三模式总装（整机/build_full.py）上做减法，再重跑同一套干涉检查。
+
+去掉：黄铜环和它的螺栓、电子舱（底壳、顶盖、视窗）、急停（驱动座盖上的塔和蘑菇头）、拖链（固定段、连接块和螺钉）、
+      两个限位开关（支架、开关、滚轮、凸轮）、两个油压缓冲器和撞击钉。
+换掉：飞轮 → Ø100 全打印无环版（飞轮_v4 P100N，轮缘背面到 z −8 = V2 包络）；
+      驱动座盖 → 没有急停塔的平盖；V4 主板 → 放在 V4 托板上（托板 4 个柱子改 Ø1.6 底孔，M2×6 直接拧）。
+保留：缓冲座只当端头挡块用（小车后伸臂端面在 x = ±160 顶墙），刻度尺用来开机对中。
+
+运行：  xvfb-run -a python3 build_lean.py   （约 10–15 分钟）
+输出：  STL/（精简版新零件）、_mesh/（渲染用）、精简版_干涉检查.md
+"""
+import json
+import math
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+CAD = os.path.dirname(HERE)
+sys.path.insert(0, os.path.join(CAD, "整机"))
+for sub in ("v4", "rail", os.path.join("v3", "电子舱")):
+    sys.path.insert(0, os.path.join(CAD, sub))
+
+import cadquery as cq  # noqa: E402
+import trimesh  # noqa: E402
+
+import build_full as BF  # noqa: E402
+import common as C  # noqa: E402
+import flywheel_v4 as FW  # noqa: E402
+import rail_v1 as R  # noqa: E402
+import v3_port as V3  # noqa: E402
+
+BF.MESH = os.path.join(HERE, "_mesh")
+STL = os.path.join(HERE, "STL")
+
+FLYWHEEL = dict(FW.P100N, RIM_Z0=-8.0)   # 45.6 g，I = 8.23e-5 kg·m²（01_Docs/calc/lean_study.py 用的就是这个实体）
+TRAY_CX, TRAY_CZ = -80.0, -55.0           # 和 v3_port.v4tray_v3 一样
+M2_PILOT_R = 0.8                         # Ø1.6：M2×6 直接拧进 PETG（和现版电子舱板柱同一个孔）
+BOARD_TOP = 15.0                         # V4 板上元件最高（电解电容、接插件）按 15 mm 包络
+BOARD_BOT = 3.0                          # 板下面焊点 / 元件 3 mm（柱高 5，留 2）
+
+REMOVE = ["黄铜环", "飞轮螺栓", "电子舱底壳", "电子舱顶盖", "电子舱视窗", "V4主板",
+          "开关支架+X", "开关支架-X", "限位开关+X", "限位开关-X", "开关滚轮+X", "开关滚轮-X",
+          "撞击钉+X", "撞击钉-X", "拖链连接块", "缓冲器+X", "缓冲器-X", "急停蘑菇头",
+          "限位凸轮+X", "限位凸轮-X", "拖链固定段"]
+
+
+def tray_lean():
+    """V4 托板：几何同 v3_port.v4tray_v3，只把 4 个柱子的 Ø2.1（M2.5 自攻）改成 Ø1.6（M2×6）。"""
+    t = V3.v4tray_v3()
+    cx, cz, YP = TRAY_CX, TRAY_CZ, C.YP
+    for dx in (-23, 23):
+        for dz in (-23, 23):
+            # 先把原来的 Ø2.1 孔填回去，再打 Ø1.6
+            t = t.union(V3.cyl_y(cx + dx, cz + dz, 1.06, YP + 3, YP + 8))
+            t = t.cut(V3.cyl_y(cx + dx, cz + dz, M2_PILOT_R, YP + 1, YP + 9))
+    return t
+
+
+def board_env():
+    """V4 板包络：50 × 50，孔距 46，板面在柱顶 YP + 8。"""
+    y0 = C.YP + 8.0
+    top = C.box(TRAY_CX - 25, TRAY_CX + 25, y0, y0 + 1.6 + BOARD_TOP, TRAY_CZ - 25, TRAY_CZ + 25)
+    # 板下面的焊点 / 元件只算在 4 根柱子围起来的里面（柱子 Ø6 在 ±23）
+    return top.union(C.box(TRAY_CX - 19, TRAY_CX + 19, y0 - BOARD_BOT, y0 + 0.01, TRAY_CZ - 19, TRAY_CZ + 19))
+
+
+def lid_lean():
+    """驱动座盖：现版 drive_lid 去掉急停塔和塔下的方口，其余（4 个 M3 孔、7 条散热槽）不变。"""
+    lid = R.box(R.DRV_X, (R.DRV_BOX_Y[1], R.DRV_BOX_Y[1] + 3.0), R.DRV_Z_BOX)
+    lid = R.chamfer_all(lid, 1.2)
+    for x, z in R.LID_POSTS:
+        lid = lid.cut(R.cyl_y(x, z, R.DRV_BOX_Y[1] - 1, R.DRV_BOX_Y[1] + 4, R.M3_CL))
+    for i in range(7):
+        x = R.DRV_X[0] + 22 + i * 7
+        lid = lid.cut(R.box((x, x + 3), (R.DRV_BOX_Y[1] - 1, R.DRV_BOX_Y[1] + 4), (R.DRV_Z_BOX[0] + 10, R.DRV_Z_BOX[1] - 10)))
+    return lid
+
+
+def centring_gauge():
+    """对中尺（装配工具，打 1 个）：160 mm 长的方条。放在 2040 顶面、−X 挡块墙面和小车后伸臂 −X 端面之间，
+    把小车轻轻推到顶住它 = 小车在 x = 0（挡块墙面在 x = −160 时后伸臂端面才碰墙，所以尺长正好是 STOP_X）。
+    之后拿掉尺子再 HOME。截面 12 × 19.5，底面贴 2040 顶面，中心对着撞击轴线（Y −48.5, Z −67.5）。"""
+    x1 = R.ARM_X[0]
+    x0 = x1 - R.STOP_X
+    g = R.box((x0, x1), (R.BASE_Y[1], R.DAMP_Y + 6.0), (R.DAMP_Z - 6.0, R.DAMP_Z + 6.0))
+    g = R.chamfer_all(g, 0.6)
+    # 顶面刻 “0 ← 160 →” 不必要；中间开一个 Ø6 指孔方便拿
+    g = g.cut(R.cyl_z((x0 + x1) / 2, R.BASE_Y[1] + 12.0, R.DAMP_Z - 7, R.DAMP_Z + 7, 6.0))
+    return g
+
+
+def build():
+    BF.build()
+    P = BF.PARTS
+    for n in REMOVE:
+        P.pop(n)
+    for n in [k for k in P if k.startswith("连接块螺钉")]:
+        P.pop(n)
+    fw_place = lambda s: s.translate((0, C.L_ARM, C.Z_ROTOR_TOP + FW.HUB_BOSS))
+    P["飞轮"]["shape"] = fw_place(FW.body(FLYWHEEL))
+    P["驱动座盖"]["shape"] = lid_lean()
+    BF.add("V4托板", tray_lean(), "cart", "resin")
+    BF.add("V4主板", board_env(), "cart", "pcb")
+    BF.add("对中尺", centring_gauge(), "tool", "resin")   # 只在静态检查里（小车 x = 0 时放在 −X 挡块和后伸臂之间）
+    BF.MATED |= {frozenset(p) for p in [("V4托板", "2020小车段"), ("V4托板", "V4主板"),
+                                             ("对中尺", "2040导轨座"), ("对中尺", "缓冲座-X"), ("对中尺", "滑块转接板")]}
+    BF.DESIGNED_OVERLAP.pop(frozenset(("2040导轨座", "限位凸轮+X")), None)
+    BF.DESIGNED_OVERLAP.pop(frozenset(("2040导轨座", "限位凸轮-X")), None)
+
+
+def export_parts():
+    os.makedirs(STL, exist_ok=True)
+    for name, shape in (("飞轮_D100_无环", FW.body(FLYWHEEL)), ("驱动座盖_无急停", lid_lean()), ("V4托板_M2", tray_lean()),
+                        ("对中尺", centring_gauge())):
+        cq.exporters.export(shape, os.path.join(STL, name + ".stl"), tolerance=0.01, angularTolerance=0.035)
+        s = shape.val()
+        print(f"{name}: {s.Volume() * 1.27e-3:.1f} g（PETG），实体数 {len(shape.solids().vals())}")
+
+
+def main():
+    export_parts()
+    build()
+    M = BF.meshes()
+    bad, solids = BF.static_check()
+    best = BF.sweep(M)
+    rows = sorted(best.items(), key=lambda kv: kv[1][0])
+    worst = [(a, b, d, w) for (a, b), (d, w) in rows if d < 1.0]
+    lines = ["# 精简版整机干涉检查（build_lean.py 自动生成）", "",
+             f"零件 {len(BF.PARTS)} 个（现版总装减去 {len(REMOVE)} 个，加 V4 托板和板包络，飞轮换 Ø100 无环、驱动座盖换平盖）。",
+             "扫描和现版同一套：小车 −155…+155 每 10 mm + 两端 148…160，摆每 10° 一圈；运动件对每个非配合零件分别算最小距离。", "",
+             "## 静态检查（x = 0，所有零件之间的实体重叠 > 0.5 mm³ 或超出设计过盈上限）", ""]
+    lines += [f"- ❌ {a} ↔ {b}：{v:.2f} mm³{'（配合件）' if m is True else ''}" for a, b, v, m in bad] or ["- 无"]
+    lines += ["", "## 打印件都是一个连通实体", ""]
+    lines += [f"- ❌ {n}：{k} 块" for n, k in solids] or ["- 是"]
+    lines += ["", "## 运动件最小间隙（最近的 25 对）", "", "| 运动件 | 对方 | 最小间隙 mm | 位置 |", "|---|---|---|---|"]
+    for (a, b), (d, w) in rows[:25]:
+        lines.append(f"| {a} | {b} | {d:.2f} | {w} |")
+    lines += ["", f"间隙 < 1 mm 的对：{len(worst)}。设计值、和现版报告相同的：摆臂 ↔ 轴承 0.5（毂凸台只压内圈）、"
+              "滑块转接板 ↔ 缓冲座 0.1（x = ±159.9，硬止挡前 0.1 mm；±160 贴墙单独按重叠体积判）。"]
+    # 和现版报告里一样的两处设计间隙：摆臂毂凸台只压轴承内圈，和外圈之间 0.5；x = ±159.9 是硬止挡前 0.1 mm
+    designed = lambda a, b, d, w: (frozenset((a, b)) == frozenset(("摆臂", "轴承")) and d >= 0.45) or (
+        a == "滑块转接板" and b.startswith("缓冲座") and "159.9" in w and d >= 0.05)
+    ok = not bad and not solids and all(d >= 0.5 or "贴墙" in b or designed(a, b, d, w) for a, b, d, w in worst)
+    lines += ["", f"结论：{'无非预期接触' if ok else '有问题，见上'}。"]
+    open(os.path.join(HERE, "精简版_干涉检查.md"), "w", encoding="utf-8").write("\n".join(lines) + "\n")
+    json.dump({"ok": ok, "bad": len(bad), "solids": len(solids), "min": rows[0][1][0]},
+              open(os.path.join(HERE, "lean_check.json"), "w"))
+    print("\n".join(lines))
+
+
+if __name__ == "__main__":
+    main()

@@ -217,7 +217,11 @@ class Controller {
 // again (release within backoffMax), STOP, CENTRE, arrival check. Every step has a time and a distance bound.
 class Homing {
  public:
-  enum class Op : uint8_t { NONE, DIR_TEST, SEEK, STOP, CREEP_PLUS, CREEP_MINUS, SET_CREEP, CENTRE, DONE, FAIL };
+  enum class Op : uint8_t { NONE, DIR_TEST, SEEK, STOP, CREEP_PLUS, CREEP_MINUS, SET_CREEP, CENTRE, DONE, FAIL, SET_ZERO };
+  // Lean build (12-22, no limit switches): the operator pushes the cart to the 0 mark before HOME. The 4 mm
+  // direction test still runs; when it passes the sequence returns SET_ZERO (the caller sets the position to
+  // -dirTestDist, i.e. 0 at the mark) and then CENTRE back to x = 0. No switch is sought.
+  bool manualZero = false;
   float hardLimit = 0.150f;      // m, nominal -X switch trip point
   float stillRange = 0.006f;     // rad (0.34 deg): theta range that counts as "still" ...
   float stillTime = 0.4f;        // s ... over this window (> half a swing period of 0.69 s)

@@ -424,8 +424,9 @@ int main() {
     // th0Deg: arm offset from straight down at the start (released from rest). flickerAt: the -X input reads
     // open for 6 ms at this time (loose wire). stuck: the stepper never reports "stopped".
     auto runHome = [&](double xStart, int dirSign, bool estopMidway, const char** failWhy, double th0Deg = 0,
-                       double flickerAt = -1, bool stuck = false) {
+                       double flickerAt = -1, bool stuck = false, bool manual = false) {
       Controller c; Homing h; Bench b; Plant p{M_PI + th0Deg * M_PI / 180};
+      h.manualZero = manual;
       Measurement z; z.zeroValid = z.pivotOk = z.focReady = z.wheelOk = true; z.cartPresent = true;
       const char* why;
       b.x = xStart;
@@ -436,6 +437,7 @@ int main() {
         z.theta = m; z.pivotRaw = m; z.thetaDot = rate;
         const double xs = b.x;                               // true position; switch trips at -150 / +150
         z.minusOk = xs > -0.150; z.plusOk = xs < 0.150;
+        if (manual) z.minusOk = z.plusOk = true;   // lean build: no switches (inputs forced closed)
         z.x = 0; z.xDot = 0;
       };
       meas();
@@ -458,6 +460,7 @@ int main() {
           case Homing::Op::CREEP_MINUS: b.mode = Bench::RUN; b.dir = -dirSign; b.speed = h.creepSpeed; b.accel = h.seekAccel; break;
           case Homing::Op::SET_CREEP: offset = -0.150 - b.x; b.v = 0; b.mode = Bench::RUN; b.dir = dirSign; b.speed = h.creepSpeed; b.accel = h.seekAccel; break;
           case Homing::Op::STOP: b.mode = Bench::IDLE; b.v = 0; break;
+          case Homing::Op::SET_ZERO: offset = -h.dirTestDist - b.x; b.mode = Bench::MOVE; b.target = 0 - offset; b.speed = h.centreSpeed; b.accel = h.centreAccel; break;
           case Homing::Op::CENTRE: b.mode = Bench::MOVE; b.target = 0 - offset; b.speed = h.centreSpeed; b.accel = h.centreAccel; break;
           case Homing::Op::DONE: c.request(Request::HOME_DONE, z, &why); *failWhy = "done"; return c.homed() && std::fabs(b.x + offset) < 1e-4;
           case Homing::Op::FAIL: *failWhy = h.failReason(); return false;
@@ -493,6 +496,16 @@ int main() {
       *failWhy = "timeout"; return false;
     };
     const char* why = "";
+    {  // lean build (manual zero): cart put on the 0 mark (true x = 0) -> direction test, back to the mark, x = 0 there
+      double endX = 0;
+      bool okm = runHome(0.0, +1, false, &why, 0, -1, false, true);
+      std::printf("  lean HOME from the 0 mark: %s (%s)\n", okm ? "done" : "failed", why);
+      check(okm, "lean HOME: direction test, then x = 0 at the start mark, no switch sought");
+      okm = runHome(0.0, -1, false, &why, 0, -1, false, true);
+      std::printf("  lean HOME with DIR reversed: %s (%s)\n", okm ? "done" : "refused", why);
+      check(!okm, "lean HOME: reversed DIR still refused by the direction test");
+      (void)endX;
+    }
     bool ok = runHome(0.02, +1, false, &why);
     std::printf("  HOME from x = +20 mm: %s (%s)\n", ok ? "done at 0" : "failed", why);
     check(ok, "HOME: direction test, seek, back-off, centre, arrival checked");
