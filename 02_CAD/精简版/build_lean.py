@@ -67,8 +67,14 @@ RING_X = (-106.0, -80.0)
 
 
 def cap_cart():
+    """小车电容的点收包络（Dot：要把引脚、WAGO、扎带、弯线都算进全行程扫描）：
+    电容本体 Ø18 × 35；两圆环之间一道扎带（Ø21 × 3）；+X 端引脚 + 两个 WAGO 221-413（并排扎在一起 18.9 × 17 × 18.6）
+    + 弯线余量，按 X −75…−50 的方块算。"""
     y, z = CAP_CART_YZ
-    return cq.Workplane("YZ", origin=(CAP_CART_X[0], y, z)).circle(CAP_D / 2).extrude(CAP_CART_X[1] - CAP_CART_X[0])
+    body = cq.Workplane("YZ", origin=(CAP_CART_X[0], y, z)).circle(CAP_D / 2).extrude(CAP_CART_X[1] - CAP_CART_X[0])
+    tie = cq.Workplane("YZ", origin=(-94.5, y, z)).circle(10.5).extrude(3.0)
+    wago = C.box(CAP_CART_X[1], -50.0, y - 9.0, y + 9.0, z - 10.0, z + 9.5)
+    return body.union(tie).union(wago)
 
 
 def _cap_rings():
