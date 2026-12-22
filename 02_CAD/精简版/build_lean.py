@@ -4,7 +4,8 @@
       两个限位开关（支架、开关、滚轮、凸轮）、两个油压缓冲器和撞击钉。
 换掉：飞轮 → Ø100 全打印无环版（飞轮_v4 P100N，轮缘背面到 z −8 = V2 包络）；
       驱动座盖 → 没有急停塔的平盖；V4 主板 → 放在 V4 托板上（托板 4 个柱子改 Ø1.6 底孔，M2×6 直接拧）。
-保留：缓冲座只当端头挡块用（小车后伸臂端面在 x = ±160 顶墙），刻度尺用来开机对中。
+保留：拖链连接块改作线束挂块（线束在它的两条 M3 长槽上扎带固定，从皮带上方跨过去，落到桌面操作者一侧）；
+      缓冲座只当端头挡块用（小车后伸臂端面在 x = ±160 顶墙），刻度尺用来开机对中。
 
 运行：  xvfb-run -a python3 build_lean.py   （约 10–15 分钟）
 输出：  STL/（精简版新零件）、_mesh/（渲染用）、精简版_干涉检查.md
@@ -40,7 +41,7 @@ BOARD_BOT = 3.0                          # 板下面焊点 / 元件 3 mm（柱�
 
 REMOVE = ["黄铜环", "飞轮螺栓", "电子舱底壳", "电子舱顶盖", "电子舱视窗", "V4主板",
           "开关支架+X", "开关支架-X", "限位开关+X", "限位开关-X", "开关滚轮+X", "开关滚轮-X",
-          "撞击钉+X", "撞击钉-X", "拖链连接块", "缓冲器+X", "缓冲器-X", "急停蘑菇头",
+          "撞击钉+X", "撞击钉-X", "缓冲器+X", "缓冲器-X", "急停蘑菇头",
           "限位凸轮+X", "限位凸轮-X", "拖链固定段"]
 
 
@@ -64,7 +65,61 @@ def board_env():
     return top.union(C.box(TRAY_CX - 19, TRAY_CX + 19, y0 - BOARD_BOT, y0 + 0.01, TRAY_CZ - 19, TRAY_CZ + 19))
 
 
+# 驱动盒（12-22 第 2 轮，Dot 评审）：现版盒内净空 85.2 × 33.2 × 29.6 放不下常见单路驱动底板（42 × 35 × 10，Tinkersphere 公布值），
+# 精简版把盒子往操作者一侧（−Z）加长 20：净空 Z 53.2。盒内按实物外形排（LAYOUT，静态检查里当零件查）：
+#   WAGO 221-415 × 2 叠放 + 221-413 放最上面（WAGO 公布外形 18.6 × 30.6 × 8.5 / 18.6 × 18.9 × 8.5）
+#   驱动底板 35 × 42（含 TMC2209 模块和散热片按 24 高包络）
+#   4700 µF / 35 V 电解 Ø18 × 35 横躺，脚朝 +Z，引脚折弯另留 4.8
+# 拖链耳没用了，切掉；−X 面原来的拖链进线口留着当小车线束出口。
+DRV_Z_BOX_LEAN = (-170.0, -112.0)
+IN_X = (R.DRV_X[0] + 2.4, R.DRV_X[1] - 2.4)
+IN_Z = (DRV_Z_BOX_LEAN[0] + 2.4, DRV_Z_BOX_LEAN[1] - 2.4)
+FLOOR_Y = R.TABLE_Y + 2.4
+LAYOUT = {   # 名字: (X 范围, Y 高度, Z 范围)
+    "WAGO221-415叠2+413": ((219.5, 238.1), 3 * 8.5, (-157.0, -126.4)),
+    "驱动底板": ((241.0, 276.0), 24.0, (-165.0, -123.0)),
+    "4700uF电容": ((278.0, 296.0), 18.0, (-160.8, -121.0)),   # 35 长 + 4.8 折弯
+}
+RIB_H = 3.0
+
+
+def _with_lean_box(fn):
+    old = (R.DRV_Z_BOX, R.LID_POSTS)
+    z0, z1 = DRV_Z_BOX_LEAN
+    R.DRV_Z_BOX = DRV_Z_BOX_LEAN
+    R.LID_POSTS = [(R.DRV_X[0] + 5, z0 + 5), (R.DRV_X[0] + 5, z1 - 5), (R.DRV_X[1] - 5, z0 + 5), (R.DRV_X[1] - 5, z1 - 5)]
+    try:
+        return fn()
+    finally:
+        R.DRV_Z_BOX, R.LID_POSTS = old
+
+
+def drive_seat_lean():
+    def make():
+        s = R.drive_seat()
+        s = s.cut(R.box((R.DRV_X[0] - 1, R.DRV_X[0] + 6), (R.TABLE_Y - 1, R.TABLE_Y + 40), (R.CHAIN_Z_FIX - 10, DRV_Z_BOX_LEAN[0])))
+        # 盒底定位筋 3 高：底板四边、电容两侧（放进去不会滑，不用胶不用螺丝；盖子不压东西）
+        (bx0, bx1), _, (bz0, bz1) = LAYOUT["驱动底板"]
+        for xa, xb, za, zb in ((bx0 - 2.5, bx0 - 0.5, bz0, bz1), (bx1 + 0.5, bx1 + 2.0, bz0 + 8, bz1 - 8),
+                               (bx0 + 8, bx1 - 8, bz0 - 2.0, bz0 - 0.5), (bx0 + 8, bx1 - 8, bz1 + 0.5, bz1 + 2.0)):
+            s = s.union(R.box((xa, xb), (FLOOR_Y - 0.5, FLOOR_Y + RIB_H), (za, zb)))
+        (cx0, cx1), _, (cz0, cz1) = LAYOUT["4700uF电容"]
+        for xa, xb in ((cx0 - 1.5, cx0 - 0.5),):
+            s = s.union(R.box((xa, xb), (FLOOR_Y - 0.5, FLOOR_Y + RIB_H + 3), (cz0 + 4, cz1 - 10)))
+        return s
+    return _with_lean_box(make)
+
+
+def box_contents():
+    return {k: R.box(x, (FLOOR_Y + (RIB_H if k == "WAGO221-415叠2+413" and False else 0.0), FLOOR_Y + h), z)
+            for k, (x, h, z) in LAYOUT.items()}
+
+
 def lid_lean():
+    return _with_lean_box(_lid_lean)
+
+
+def _lid_lean():
     """驱动座盖：现版 drive_lid 去掉急停塔和塔下的方口，其余（4 个 M3 孔、7 条散热槽）不变。"""
     lid = R.box(R.DRV_X, (R.DRV_BOX_Y[1], R.DRV_BOX_Y[1] + 3.0), R.DRV_Z_BOX)
     lid = R.chamfer_all(lid, 1.2)
@@ -94,11 +149,13 @@ def build():
     P = BF.PARTS
     for n in REMOVE:
         P.pop(n)
-    for n in [k for k in P if k.startswith("连接块螺钉")]:
-        P.pop(n)
     fw_place = lambda s: s.translate((0, C.L_ARM, C.Z_ROTOR_TOP + FW.HUB_BOSS))
     P["飞轮"]["shape"] = fw_place(FW.body(FLYWHEEL))
+    P["驱动座"]["shape"] = drive_seat_lean()
     P["驱动座盖"]["shape"] = lid_lean()
+    for k, shp in box_contents().items():
+        BF.add(k, shp, "fixed", "pcb")
+        BF.MATED.add(frozenset(("驱动座", k)))
     BF.add("V4托板", tray_lean(), "cart", "resin")
     BF.add("V4主板", board_env(), "cart", "pcb")
     BF.add("对中尺", centring_gauge(), "tool", "resin")   # 只在静态检查里（小车 x = 0 时放在 −X 挡块和后伸臂之间）
@@ -111,7 +168,7 @@ def build():
 def export_parts():
     os.makedirs(STL, exist_ok=True)
     for name, shape in (("飞轮_D100_无环", FW.body(FLYWHEEL)), ("驱动座盖_无急停", lid_lean()), ("V4托板_M2", tray_lean()),
-                        ("对中尺", centring_gauge())):
+                        ("对中尺", centring_gauge()), ("驱动座_精简", drive_seat_lean())):
         cq.exporters.export(shape, os.path.join(STL, name + ".stl"), tolerance=0.01, angularTolerance=0.035)
         s = shape.val()
         print(f"{name}: {s.Volume() * 1.27e-3:.1f} g（PETG），实体数 {len(shape.solids().vals())}")
@@ -126,7 +183,7 @@ def main():
     rows = sorted(best.items(), key=lambda kv: kv[1][0])
     worst = [(a, b, d, w) for (a, b), (d, w) in rows if d < 1.0]
     lines = ["# 精简版整机干涉检查（build_lean.py 自动生成）", "",
-             f"零件 {len(BF.PARTS)} 个（现版总装减去 {len(REMOVE)} 个，加 V4 托板和板包络，飞轮换 Ø100 无环、驱动座盖换平盖）。",
+             f"零件 {len(BF.PARTS)} 个（现版总装减去 {len(REMOVE)} 个，加 V4 托板、板包络和驱动盒里三件实物外形（驱动底板、WAGO 叠、4700 µF 电容），飞轮换 Ø100 无环、驱动座换加长盒、盖换平盖；拖链连接块留作线束挂块）。",
              "扫描和现版同一套：小车 −155…+155 每 10 mm + 两端 148…160，摆每 10° 一圈；运动件对每个非配合零件分别算最小距离。", "",
              "## 静态检查（x = 0，所有零件之间的实体重叠 > 0.5 mm³ 或超出设计过盈上限）", ""]
     lines += [f"- ❌ {a} ↔ {b}：{v:.2f} mm³{'（配合件）' if m is True else ''}" for a, b, v, m in bad] or ["- 无"]

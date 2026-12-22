@@ -277,22 +277,23 @@ void sense(float dt) {
   z.pivotRaw = pivotRawDeg * DEG_TO_RAD;
   z.dt = dt;
   // Debounced: one noisy read does not trip, two in a row (4 ms) do. LOW = closed and powered.
-  static uint8_t minusOpen = 0, plusOpen = 0;
-  minusOpen = digitalRead(pins::kMinusSw) == LOW ? 0 : (minusOpen < 255 ? minusOpen + 1 : 255);
-  plusOpen = digitalRead(pins::kPlusSw) == LOW ? 0 : (plusOpen < 255 ? plusOpen + 1 : 255);
 #ifdef MOMENTUM_LEAN
   // Lean build: no limit switches, no E-stop button. The ends are printed hard stops at +-160; the soft limits and
   // the stop prediction (cartSoft / cartStop) stay, the position comes from HOME with the cart at the 0 mark.
   // IO15 senses the 24 V bus through an 82 k / 15 k divider in the drive box plus the internal pull-down
-  // (30-80 k): 24 V -> 2.6-3.2 V, 26.2 V worst bus -> <= 3.5 V (Codex PR 27: with USB plugged the ESP32 keeps
+  // (30-80 k): 24 V -> 2.6-3.2 V, 28 V worst bus -> <= 3.7 V via 82 k (Codex PR 27: with USB plugged the ESP32 keeps
   // running when the 24 V is switched off). Low = no 24 V or a loose signal wire (pull-down): it is
   // reported as plusOk = false, so the existing permit logic stops everything, drops the queue, invalidates HOME
   // and needs a manual CLEAR.
-  plusOpen = digitalRead(pins::kVmSense) == HIGH ? 0 : (plusOpen < 255 ? plusOpen + 1 : 255);
-  (void)minusOpen;
+  // Own counter: IO4 / IO15 limit inputs of the full build are not read at all here (Codex PR 27 round 2).
+  static uint8_t vmLow = 0;
+  vmLow = digitalRead(pins::kVmSense) == HIGH ? 0 : (vmLow < 255 ? vmLow + 1 : 255);
   z.minusOk = true;
-  z.plusOk = plusOpen < hw::kDebounce;
+  z.plusOk = vmLow < hw::kDebounce;
 #else
+  static uint8_t minusOpen = 0, plusOpen = 0;
+  minusOpen = digitalRead(pins::kMinusSw) == LOW ? 0 : (minusOpen < 255 ? minusOpen + 1 : 255);
+  plusOpen = digitalRead(pins::kPlusSw) == LOW ? 0 : (plusOpen < 255 ? plusOpen + 1 : 255);
   z.minusOk = minusOpen < hw::kDebounce;
   z.plusOk = plusOpen < hw::kDebounce;
 #endif
@@ -905,7 +906,7 @@ void setup() {
   homing.manualZero = true;
   autoStart.manualHome = true;   // GO / LOOP never set the manual origin by themselves
   ctl.limits.cartSpeed = 0.5f;   // lean_results.md: bus stays <= 25.9 V with the 2200 uF capacitor at this speed
-  ctl.limits.wheelTrip = 85.0f;  // swing-up peaks ~50 rad/s with the Ø100 printed wheel at 5 V
+  ctl.limits.wheelTrip = 70.0f;  // swing-up peaks ~50 rad/s (Ø100 printed wheel, 5 V); 70 caps the regen bound (lean_results §3)
   ctl.gains.swingVolt = 5.0f;
   ctl.gains.swingAccel = 5.0f;
 #endif
