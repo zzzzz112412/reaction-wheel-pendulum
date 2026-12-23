@@ -9,8 +9,9 @@ import sys
 import vtk
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-MESH = os.path.join(HERE, "_mesh")
-OUT = os.path.join(HERE, "预览")
+MESH = os.environ.get("RENDER_MESH", os.path.join(HERE, "_mesh"))   # 精简版：02_CAD/精简版/render_lean.py 改这两个
+OUT = os.environ.get("RENDER_OUT", os.path.join(HERE, "预览"))
+LEAN = bool(os.environ.get("RENDER_LEAN"))   # 精简版没有拖链和泄放盒
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "rail"))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "v3", "电子舱"))
 
@@ -172,7 +173,7 @@ def scene(name, cam, focal, x=30.0, deg=0.0, mode="A", w=1920, h=1200, view_angl
         xf = rt if d["group"] == "rot" else (tr if d["group"] == "cart" else None)
         ren.AddActor(actor_from(reader(n), d["mat"], xf))
     ren.AddActor(belt_actor(x))
-    for a in chain_actors(x) + p8b_actors():
+    for a in ([] if LEAN else chain_actors(x) + p8b_actors()):
         ren.AddActor(a)
     # 12-19 第 2 轮：第一版不装灯条（IO4 给了 +X 限位），渲染里也不画
     cam_ = ren.GetActiveCamera()

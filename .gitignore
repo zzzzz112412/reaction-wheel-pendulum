@@ -36,3 +36,4 @@ desktop.ini
 
 # 整机总装网格（build_full.py 生成）
 02_CAD/整机/_mesh/
+02_CAD/精简版/_mesh/

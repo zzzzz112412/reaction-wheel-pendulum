@@ -470,6 +470,10 @@ Homing::Op Homing::update(const Measurement& z, bool running, bool rejected, flo
       // Accelerating towards -X swings the hanging bob towards +X: theta goes DOWN first.
       if (dMin_ <= -dirTestMin && -dMin_ > 2.0f * dMax_) {
         x0_ = z.x;
+        if (manualZero) {
+          issued_ = false;
+          return go(Step::CENTRE, Op::SET_ZERO);
+        }
         return go(Step::SEEK, Op::SEEK);
       }
       if (dMax_ >= dirTestMin && dMax_ > 2.0f * -dMin_)
@@ -612,6 +616,10 @@ AutoAction AutoStart::update(Controller& c, const Measurement& z, float dt) {
       }
       step_ = Step::HOME;
       if (cart && !c.homed()) {
+        if (manualHome) {
+          disarm();
+          return AutoAction::NEEDS_MANUAL_HOME;
+        }
         if (!c.request(Request::HOME_START, z, &why)) return giveUp();
         return AutoAction::DO_HOME;
       }

@@ -40,6 +40,10 @@ P85 = dict(P, R_OUT=42.5, RIM_RI=36.1, BEZ_RI=29.75, RING_RI=35.4, RING_RO=41.4,
            BOLT_D_TAP=2.5, BOLT_D_CLR=3.4, SPOKE_W_HUB=5.0, SPOKE_W_RIM=3.3)
 
 
+# 精简版（12-22）：Ø100 全打印、不装金属环（不用激光切割、不攻丝、不用 M3 圆头螺栓）。外端面没有沉槽和 6 个孔，
+# 轮缘背面加厚到 RIM_Z0_NR 把惯量补回来（V2 的包络是 z −8…4，电机侧干涉在精简版总装里重查）。
+P100N = dict(P100, NO_RING=True)
+
 HUB_BOSS = 2.0      # 电机侧轮毂凸台厚度：飞轮贴转子的面在局部 z = −HUB_BOSS，总装时整个飞轮外移这么多
 HUB_BOSS_R = 12.5   # 凸台半径（Ø25，转子顶面约 Ø27）
 BOLT_HUB_R = 6.2    # 3 × M2 孔所在半径（Ø12.4，商家图 + V2 实装）
@@ -114,7 +118,8 @@ def body(p=P):
     # 12-18 曾把槽开到外圆，但外端面贴床打印时槽底变成 7 mm 宽的悬空环（外端没有支点），外部评审指出后改回。
     # 唇边贴在打印床上，是最先打的两道线；槽底在内壁和唇边之间搭桥（约 6 mm），FDM 没问题。
     # 原来的问题是外棱 C1.0 把唇边削成刀口，所以外棱倒角改成 C0.3（只防象脚）。
-    b = b.cut(_ring(p["RING_RI"] - p["CLR"], p["RING_RO"] + p["CLR"], F - p["RING_T"], F + 1))
+    if not p.get("NO_RING"):
+        b = b.cut(_ring(p["RING_RI"] - p["CLR"], p["RING_RO"] + p["CLR"], F - p["RING_T"], F + 1))
     # 刻度：直接刻在金属环内侧的外端面上（深 0.6）。每 5° 一格，每 15° 长格，每 60°（辐条/螺栓）一个三角
     for k in range(72):
         ang = 5 * k
@@ -144,8 +149,8 @@ def body(p=P):
         b = b.cut(circ_xy(x, y, 2.2, F - CB_DEPTH, F + 1))
     b = b.cut(circ_xy(0, 0, 1.5, -hb - 1, F + 1))
     b = b.cut(circ_xy(0, 0, HUB_RELIEF_R, -hb - 1, 0.2))
-    # M4 孔：底孔 Ø3.3 攻丝，穿通
-    for k in range(6):
+    # M4 孔：底孔 Ø3.3 攻丝，穿通（精简版无环飞轮没有这 6 个孔）
+    for k in range(0 if p.get("NO_RING") else 6):
         a = math.radians(60 * k)
         b = b.cut(circ_xy(p["BOLT_R"] * math.cos(a), p["BOLT_R"] * math.sin(a), p["BOLT_D_TAP"] / 2, p["RIM_Z0"] - 1, F + 1))
     # 外缘倒角（用旋转切，比选边稳）：外端面外棱 C1.0，背面外棱、内棱 C0.8

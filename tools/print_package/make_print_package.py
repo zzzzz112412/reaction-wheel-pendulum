@@ -14,6 +14,7 @@ import trimesh
 ROOT = Path(__file__).resolve().parents[2]
 CAD = ROOT / "02_CAD"
 OUT = ROOT / "06_Print_Package"
+EXPECT = (37, 54)    # 现版：37 种 / 54 件（精简版 make_lean_package.py 改成自己的数）
 BED = 220.0          # 按 220 × 220 拼盘（大多数 FDM 都放得下；大床的厂可以自己合盘）
 GAP = 8.0
 
@@ -151,7 +152,7 @@ def main():
     # 回读 3MF：件数必须和清单一致（防止打印厂按 STL 文件名再乘一次）
     n3 = sum(len(trimesh.load(OUT / "3MF" / p[0]).geometry) for p in plate_rows)
     pieces = sum(r["数量"] for r in rows)
-    if (len(rows), pieces, n3) != (37, 54, 54):
+    if n3 != pieces or (EXPECT is not None and (len(rows), pieces) != EXPECT):
         sys.exit(f"数量不对：{len(rows)} 种 / {pieces} 件 / 3MF {n3} 件")
     print(f"{len(rows)} 种 / {sum(r['数量'] for r in rows)} 件，约 {total_v:.0f} cm³，{len(plate_rows)} 盘")
 

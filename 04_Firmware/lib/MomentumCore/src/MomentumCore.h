@@ -217,7 +217,11 @@ class Controller {
 // again (release within backoffMax), STOP, CENTRE, arrival check. Every step has a time and a distance bound.
 class Homing {
  public:
-  enum class Op : uint8_t { NONE, DIR_TEST, SEEK, STOP, CREEP_PLUS, CREEP_MINUS, SET_CREEP, CENTRE, DONE, FAIL };
+  enum class Op : uint8_t { NONE, DIR_TEST, SEEK, STOP, CREEP_PLUS, CREEP_MINUS, SET_CREEP, CENTRE, DONE, FAIL, SET_ZERO };
+  // Lean build (12-22, no limit switches): the operator pushes the cart to the 0 mark before HOME. The 4 mm
+  // direction test still runs; when it passes the sequence returns SET_ZERO (the caller sets the position to
+  // -dirTestDist, i.e. 0 at the mark) and then CENTRE back to x = 0. No switch is sought.
+  bool manualZero = false;
   float hardLimit = 0.150f;      // m, nominal -X switch trip point
   float stillRange = 0.006f;     // rad (0.34 deg): theta range that counts as "still" ...
   float stillTime = 0.4f;        // s ... over this window (> half a swing period of 0.69 s)
@@ -293,7 +297,7 @@ Mode nextMode(Mode m, bool cartPresent);
 // hardware jobs, so update() returns what the hardware layer has to do next.
 // The demo loop only restarts after a fall while ARMED: a manual start (GO, SWING, ARM) arms it,
 // STOP, a non-retryable fault or giving up disarms it (12-19 second review: STOP did not stop the loop).
-enum class AutoAction : uint8_t { NONE, DO_INIT, DO_HOME, STARTED, GAVE_UP };
+enum class AutoAction : uint8_t { NONE, DO_INIT, DO_HOME, STARTED, GAVE_UP, NEEDS_MANUAL_HOME };
 
 class AutoStart {
  public:
@@ -303,6 +307,9 @@ class AutoStart {
   int maxRetries = 5;       // consecutive falls before the loop gives up
   float initWait = 40.0f;   // s: wheel INIT waits this long for the arm to hang still (it aligns with torque)
   float goodRun = 10.0f;    // s of balance that resets the retry count
+  // Lean build (12-22, Codex PR 27): the cart origin is set by a person (centring gauge, then HOME). The chain
+  // must never home by itself: a cart mode without a valid HOME stops with NEEDS_MANUAL_HOME (disarmed).
+  bool manualHome = false;
 
   void go() { step_ = Step::HANDS_OFF; t_ = 0.0f; armed_ = true; }
   void cancel() { step_ = Step::IDLE; t_ = 0.0f; }

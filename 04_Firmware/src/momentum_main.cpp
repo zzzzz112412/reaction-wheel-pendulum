@@ -33,6 +33,7 @@ constexpr int kDir = 16;                       // expansion port 1, RX1
 // powered. Open switch, broken wire or no 24 V = HIGH (10 k pull-up to 3.3 V). Wiring_Guide.md section 4B.
 constexpr int kMinusSw = 15;                   // expansion port 2: -X (home) switch, fed from the unswitched 24 V
 constexpr int kPlusSw = 4;                     // expansion port 2: +X switch, fed from the E-stop-switched 24 V
+constexpr int kVmSense = 15;                   // lean build: PC817 module output, LOW = 24 V present (see sense())
 }  // namespace pins
 
 namespace hw {
@@ -94,13 +95,30 @@ struct WheelSet {
   int d;
   float kA[3], kB[4], kC[2][5], mgl, jp;
 };
+#ifdef MOMENTUM_LEAN
+// Lean build (12-22): only the all-printed Ø100 wheel without the metal ring (flywheel_v4 P100N, 45.6 g).
+// Values = 01_Docs/calc/lean_study.py -> lean_results.md (cart speed limit 0.5 m/s).
+const WheelSet kWheels[] = {
+    {100, {56.50f, 5.820f, 0.1557f}, {-41.92f, -4.363f, -39.70f, -16.72f},
+     {{-31.28f, -3.488f, 38.15f, -10.11f, -0.1145f}, {-82.16f, -8.783f, -261.3f, -68.50f, -0.2751f}}, 0.1295f, 1.5536e-3f},
+};
+constexpr int kDefaultWheel = 100;
+#else
 const WheelSet kWheels[] = {
     {85, {52.13f, 5.347f, 0.1333f}, {-44.64f, -4.685f, -37.18f, -17.29f},
      {{-34.93f, -5.547f, 29.48f, -24.30f, -0.1608f}, {-84.35f, -8.762f, -160.9f, -56.01f, -0.2007f}}, 0.1195f, 1.431e-3f},
     {100, {59.44f, 6.133f, 0.1662f}, {-41.86f, -4.355f, -39.44f, -16.68f},
      {{-31.81f, -3.666f, 35.66f, -10.27f, -0.1438f}, {-80.82f, -8.661f, -231.5f, -65.96f, -0.2882f}}, 0.1362f, 1.636e-3f},
 };
-int wheelD = 85;
+constexpr int kDefaultWheel = 85;
+#endif
+int wheelD = kDefaultWheel;
+
+bool wheelKnown(int d) {
+  for (const WheelSet& w : kWheels)
+    if (w.d == d) return true;
+  return false;
+}
 
 void applyWheelSet(int d) {
   for (const WheelSet& w : kWheels) {
@@ -133,7 +151,11 @@ Tunable tunables[] = {
     {"centerKp", &ctl.gains.centerKp, 1, 0, 100, false}, {"centerKd", &ctl.gains.centerKd, 1, 0, 30, false},
     {"catchDeg", &ctl.limits.catchAngle, RAD_TO_DEG, 10, 30, true}, {"tripDeg", &ctl.limits.tripAngle, RAD_TO_DEG, 15, 40, true},
     {"wheelVolt", &ctl.limits.wheelVolt, 1, 3, 12, true}, {"cartAccel", &ctl.limits.cartAccel, 1, 2, 15, true},
+#ifdef MOMENTUM_LEAN
+    {"cartSpeed", &ctl.limits.cartSpeed, 1, 0.1f, 0.5f, true},  // lean: no brake chopper, the bus capacitor is sized for 0.5 m/s
+#else
     {"cartSpeed", &ctl.limits.cartSpeed, 1, 0.1f, 0.7f, true},  // third review P0-07: no more than the 0.7 the end energy is sized for
+#endif
 };
 constexpr int kTunables = sizeof(tunables) / sizeof(tunables[0]);
 float tunableDefaults[kTunables];
@@ -175,9 +197,10 @@ void loadSettings() {
   cfg.focZero = prefs.getFloat("fZero", NOT_SET);
   cfg.focDir = prefs.getChar("fDir", 0);
   cfg.wifi = prefs.getBool("wifi", true);
-  applyWheelSet(prefs.getUChar("wheel", 85));
+  const int storedWheel = prefs.getUChar("wheel", kDefaultWheel);
+  applyWheelSet(wheelKnown(storedWheel) ? storedWheel : kDefaultWheel);
   // Saved tunables belong to the wheel they were saved with: another wheel -> ignore them (no mixed sets).
-  const bool gainsMatch = prefs.getUChar("gWheel", 85) == wheelD;
+  const bool gainsMatch = prefs.getUChar("gWheel", kDefaultWheel) == wheelD;
   for (int i = 0; i < kTunables; ++i) {
     tunableDefaults[i] = *tunables[i].v;
     if (!gainsMatch) continue;
@@ -254,11 +277,26 @@ void sense(float dt) {
   z.pivotRaw = pivotRawDeg * DEG_TO_RAD;
   z.dt = dt;
   // Debounced: one noisy read does not trip, two in a row (4 ms) do. LOW = closed and powered.
+#ifdef MOMENTUM_LEAN
+  // Lean build: no limit switches, no E-stop button. The ends are printed hard stops at +-160; the soft limits and
+  // the stop prediction (cartSoft / cartStop) stay, the position comes from HOME with the cart at the 0 mark.
+  // IO15 = output of an off-the-shelf PC817 opto module in the drive box (Codex / Dot PR 27): input across the
+  // 24 V WAGOs, output transistor to GND, pulled up to the V4 3.3 V. LOW = LED on = 24 V present. The pin never
+  // sees more than 3.3 V. HIGH = no 24 V, an open input or output wire, or IO15's reset pull-up: all read as
+  // "no 24 V", so the existing permit logic stops everything, drops the queue, invalidates HOME and needs CLEAR.
+  // The opto threshold is only a few volts: it proves "24 V gone", not "torque still available" (Lean_Build §4).
+  // Own counter: IO4 / IO15 limit inputs of the full build are not read at all here (Codex PR 27 round 2).
+  static uint8_t vmOff = 0;
+  vmOff = digitalRead(pins::kVmSense) == LOW ? 0 : (vmOff < 255 ? vmOff + 1 : 255);  // counts "no 24 V" reads
+  z.minusOk = true;
+  z.plusOk = vmOff < hw::kDebounce;
+#else
   static uint8_t minusOpen = 0, plusOpen = 0;
   minusOpen = digitalRead(pins::kMinusSw) == LOW ? 0 : (minusOpen < 255 ? minusOpen + 1 : 255);
   plusOpen = digitalRead(pins::kPlusSw) == LOW ? 0 : (plusOpen < 255 ? plusOpen + 1 : 255);
   z.minusOk = minusOpen < hw::kDebounce;
   z.plusOk = plusOpen < hw::kDebounce;
+#endif
   if (cart) {
     z.x = cart->getCurrentPosition() / hw::kStepsPerMeter;
     z.xDot = cart->getCurrentSpeedInMilliHz() / 1000.0f / hw::kStepsPerMeter;
@@ -386,6 +424,14 @@ void homeTick(float dt) {
     case mc::Homing::Op::STOP:
       cartStop();
       break;
+    case mc::Homing::Op::SET_ZERO:
+      // Lean: the test moved the cart 4 mm towards -X from the 0 mark, so it is now at -dirTestDist.
+      cart->forceStopAndNewPosition(-static_cast<int32_t>(homing.dirTestDist * hw::kStepsPerMeter));
+      cart->setSpeedInHz(static_cast<uint32_t>(homing.centreSpeed * hw::kStepsPerMeter));
+      cart->setAcceleration(static_cast<int32_t>(homing.centreAccel * hw::kStepsPerMeter));
+      moveRejected = cart->moveTo(0) != MOVE_OK;
+      web::con.println("HOME: direction OK, cart back on the 0 mark.");
+      break;
     case mc::Homing::Op::CENTRE:
       cart->setSpeedInHz(static_cast<uint32_t>(homing.centreSpeed * hw::kStepsPerMeter));
       cart->setAcceleration(static_cast<int32_t>(homing.centreAccel * hw::kStepsPerMeter));
@@ -394,7 +440,11 @@ void homeTick(float dt) {
     case mc::Homing::Op::DONE: {
       const char* why;
       if (ctl.request(mc::Request::HOME_DONE, z, &why))
+#ifdef MOMENTUM_LEAN
+        web::con.println("HOME done: x = 0 is where you put the cart (the 0 mark). Push it there BEFORE every HOME.");
+#else
         web::con.printf("HOME done: cart at centre (x = 0). Two touches agreed within %.2f mm.\n", homing.touchGap() * 1000.0f);
+#endif
       else homeFail(why);
       break;
     }
@@ -420,7 +470,11 @@ void startHome(bool alreadyRequested = false) {
     web::con.printf("HOME rejected: %s\n", why);
     return;
   }
+#ifdef MOMENTUM_LEAN
+  web::con.println("HOME (lean): cart must be on the 0 mark. Arm still, then a 4 mm direction test and back to 0...");
+#else
   web::con.println("HOME: waiting for the arm to hang still, then a 4 mm direction test (the arm must swing towards +X)...");
+#endif
 }
 
 // ------------------------------------------------------------------ jog
@@ -462,7 +516,11 @@ void help() {
       "  RAIL 0|1     rail fitted? 0 = fixed base, mode A only*\n"
       "  INIT         wheel FOC alignment (wheel moves)\n"
       "  ZERO         hold the arm exactly upright, then send: stores upright*\n"
+#ifdef MOMENTUM_LEAN
+      "  HOME         cart ON THE 0 MARK first: 4 mm direction test, then x = 0 there\n"
+#else
       "  HOME         4 mm direction test, find the -X switch, drive to centre\n"
+#endif
       "  SWING        swing up from hanging and catch\n"
       "  ARM          balance from hand-held upright (within 8 deg)\n"
       "  STOP / CLEAR stop everything / clear a fault\n"
@@ -670,8 +728,12 @@ void handle(String c) {
   } else if (c.startsWith("WHEEL ")) {
     if (!stillOrSay("WHEEL")) return;
     const int d = c.substring(6).toInt();
-    if (d != 85 && d != 100) {
+    if (!wheelKnown(d)) {
+#ifdef MOMENTUM_LEAN
+      web::con.println("Lean build: only WHEEL 100 (all-printed, no ring)");
+#else
       web::con.println("WHEEL 85 or WHEEL 100");
+#endif
       return;
     }
     // The whole set at once; tuned values saved for the other wheel are dropped (RESETGAINS), FOC alignment kept
@@ -813,6 +875,10 @@ void runUi(float dt) {
     case mc::AutoAction::DO_HOME:
       startHome(true);  // AutoStart has already moved the controller to HOMING
       break;
+    case mc::AutoAction::NEEDS_MANUAL_HOME:
+      web::con.println("Auto: the cart has no valid HOME. Put the centring gauge in, push the cart against it, "
+                       "take the gauge out, send HOME, then GO again.");
+      break;
     case mc::AutoAction::STARTED:
       web::con.printf("Auto: swing-up, mode %s.\n", mc::modeName(ctl.mode()));
       break;
@@ -828,10 +894,22 @@ void runUi(float dt) {
 void setup() {
   pinMode(pins::kWheelEnable, OUTPUT);
   digitalWrite(pins::kWheelEnable, LOW);
+#ifdef MOMENTUM_LEAN
+  pinMode(pins::kVmSense, INPUT_PULLUP);  // plus the module pull-up; a loose output wire reads "no 24 V"
+#else
   pinMode(pins::kMinusSw, INPUT_PULLUP);  // plus the external 10 k pull-up + 100 nF at the optocoupler
   pinMode(pins::kPlusSw, INPUT_PULLUP);
+#endif
   Serial.begin(115200);
   delay(500);
+#ifdef MOMENTUM_LEAN
+  homing.manualZero = true;
+  autoStart.manualHome = true;   // GO / LOOP never set the manual origin by themselves
+  ctl.limits.cartSpeed = 0.5f;   // lean_results.md: bus stays <= 25.9 V with the 2200 uF capacitor at this speed
+  ctl.limits.wheelTrip = 70.0f;  // swing-up peaks ~50 rad/s (Ø100 printed wheel, 5 V); 70 caps the regen bound (lean_results §3)
+  ctl.gains.swingVolt = 5.0f;
+  ctl.gains.swingAccel = 5.0f;
+#endif
   loadSettings();
   web::begin(cfg.wifi);
 
