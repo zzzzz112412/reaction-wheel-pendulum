@@ -1,3 +1,9 @@
+# 先看这里（交接，2026-12-23）
+
+回答主人关于这台飞轮摆的问题之前，先读 [`07_交接/README_交接.md`](07_交接/README_交接.md)。
+当前以**精简三模式版**为准，在分支 `claude/project-thread-ccafr9`（PR #27，未合并）；`main` 上是旧的完整版。
+用中文回答。
+
 # Engineering review for the reaction-wheel pendulum
 
 ## Code Review Rules
